@@ -1,0 +1,13 @@
+Package: ncm
+Version: 0.10.3-1
+Section: admin
+Priority: optional
+Architecture: amd64
+Maintainer: NCM Project <ncm@localhost>
+Depends: debconf (>= 0.5) | debconf-2.0, adduser, util-linux, ca-certificates, iputils-ping, dnsutils, sqlite3, python3, systemd
+Description: NCM - NOC Connectivity Monitor
+ Agentless connectivity monitoring with SQLite, HTTPS authentication,
+ incident history, sound alerts, configurable retention and systemd support.
+ Includes an interactive setup, optional service activation, and safe
+ importer for existing schema 7 installations.
+Installed-Size: 12204

@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+# Upgrades are operator-controlled. Removal stops the installed service;
+# don't delete database, TLS, config, user or previous backups.
+if [ "$1" = remove ] && [ -d /run/systemd/system ]; then
+    systemctl stop ncm.service
+    systemctl disable ncm.service >/dev/null 2>&1 || true
+fi

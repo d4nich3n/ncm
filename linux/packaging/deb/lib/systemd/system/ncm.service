@@ -1,0 +1,30 @@
+[Unit]
+Description=NCM - NOC Connectivity Monitor
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=ncm
+Group=ncm
+WorkingDirectory=/var/lib/ncm
+StateDirectory=ncm
+StateDirectoryMode=0700
+ExecStart=/opt/ncm/ncm -config /etc/ncm/config.json
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=30s
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/var/lib/ncm
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=ncm
+
+[Install]
+WantedBy=multi-user.target

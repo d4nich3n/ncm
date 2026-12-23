@@ -1,0 +1,11 @@
+Template: ncm/start-service
+Type: boolean
+Default: false
+Description: Enable and start NCM service now?
+ Select Yes to enable and start NCM if the database, configuration and an
+ active administrator are already available. Startup applies the configured
+ history retention policy. Do not start while the older NCM process runs.
+ .
+ Select No to leave the service unchanged (recommended for migration/fresh
+ installation). After installation, run sudo ncm-setup to import or initialize
+ the database and choose whether to start the service.

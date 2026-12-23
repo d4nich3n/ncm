@@ -1,0 +1,194 @@
+#!/usr/bin/env python3
+"""Interactive NCM setup and explicit systemd activation."""
+import argparse
+import ipaddress
+import json
+import os
+from pathlib import Path
+import pwd
+import subprocess
+import sys
+import time
+
+CONFIG = Path("/etc/ncm/config.json")
+DATABASE = Path("/var/lib/ncm/ncm.db")
+BINARY = Path("/opt/ncm/ncm")
+UNIT = "ncm.service"
+
+def require(condition, message):
+    if not condition:
+        raise RuntimeError(message)
+
+def yes_no(prompt):
+    while True:
+        try:
+            answer = input(f"{prompt} [y/N]: ").strip().lower()
+        except EOFError:
+            return False
+        if answer in ("", "n", "no"):
+            return False
+        if answer in ("y", "yes"):
+            return True
+        print("Please enter y or n.")
+
+def run_user(*args):
+    subprocess.run(["runuser", "-u", "ncm", "--", str(BINARY),
+                    "-config", str(CONFIG), *args], check=True)
+
+def service_active():
+    return subprocess.run(["systemctl", "is-active", "--quiet", UNIT],
+                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+
+def running_ncm():
+    pids = []
+    for p in Path("/proc").iterdir():
+        if not p.name.isdecimal():
+            continue
+        try:
+            exe = os.readlink(p / "exe").removesuffix(" (deleted)")
+            comm = (p / "comm").read_text().strip()
+            if Path(exe).name == "ncm" or comm == "ncm":
+                pids.append(int(p.name))
+        except (OSError, UnicodeError):
+            pass
+    return sorted(pids)
+
+def validate_config():
+    require(CONFIG.is_file() and not CONFIG.is_symlink(), "Expected a regular installer config.json.")
+    cfg = json.loads(CONFIG.read_text(encoding="utf-8"))
+    require(isinstance(cfg, dict), "Configuration must be a JSON object.")
+    db_path = Path(cfg.get("database_path", "data/ncm.db"))
+    db_path = (db_path if db_path.is_absolute() else CONFIG.parent / db_path).resolve()
+    require(db_path == DATABASE.resolve(),
+            f"Installer expects database_path {DATABASE}. Review {CONFIG}.")
+    ip = ipaddress.ip_address(cfg["listen_address"])
+    cert, key = cfg.get("tls_cert_file", ""), cfg.get("tls_key_file", "")
+    require(bool(cert) == bool(key), "Set both TLS certificate and key paths.")
+    require(ip.is_loopback or (cert and key), "Non-loopback listening requires HTTPS certificate and key.")
+    for value in (cert, key):
+        if value:
+            p = Path(value)
+            p = p if p.is_absolute() else CONFIG.parent / p
+            require(p.is_file(), f"TLS file not found: {p}")
+            require(subprocess.run(["runuser", "-u", "ncm", "--", "test", "-r", str(p)]).returncode == 0,
+                    f"Service user ncm cannot read {p}.")
+    return cfg
+
+def inspect_db():
+    require(DATABASE.is_file() and not DATABASE.is_symlink(), f"Database missing or not a regular file: {DATABASE}. Run sudo ncm-setup first.")
+    # Even read-only SQLite may create WAL sidecar files; use the service
+    # identity so root never creates sidecars inaccessible to the service.
+    sql = ("PRAGMA user_version; PRAGMA integrity_check; "
+           "SELECT COUNT(*) FROM pragma_foreign_key_check; "
+           "SELECT COUNT(*) FROM users; "
+           "SELECT COUNT(*) FROM users WHERE role='admin' AND enabled=1; "
+           "SELECT COUNT(*) FROM monitors WHERE enabled=1 AND archived_at_ms IS NULL AND type='icmp';")
+    result = subprocess.run(["runuser", "-u", "ncm", "--", "sqlite3",
+                             "-readonly", "-batch", "-noheader", str(DATABASE), sql],
+                            check=True, text=True, capture_output=True)
+    rows = result.stdout.splitlines()
+    require(len(rows) == 6 and rows[:3] == ["7", "ok", "0"],
+            "SQLite schema, integrity, or foreign key check failed.")
+    return int(rows[3]), int(rows[4]), int(rows[5])
+
+
+def activate():
+    require(Path("/run/systemd/system").is_dir(),
+            "systemd is not running on this host. Cannot activate the service.")
+    if service_active():
+        # Explicit Yes can enable an already active service; do not restart it.
+        subprocess.run(["systemctl", "enable", UNIT], check=True)
+        print("NCM service is already active. Enabled at boot; no restart performed.")
+        return
+    validate_config()
+    _, admins, icmp_count = inspect_db()
+    require(admins > 0, "No enabled admin. Run sudo ncm-setup to create or import one.")
+    pids = running_ncm()
+    require(not pids, f"Another NCM process is running (PIDs: {pids}). Stop it gracefully before starting.")
+    if icmp_count:
+        # Test ping as the actual service identity with the same
+        # no-new-privileges restriction. Don't trigger false DOWN
+        # incidents if the host disallows unprivileged ICMP.
+        result = subprocess.run(["systemd-run", "--wait", "--collect", "--pipe",
+                                 "-p", "User=ncm", "-p", "NoNewPrivileges=yes",
+                                 "/usr/bin/ping", "-n", "-c1", "-W2", "127.0.0.1"])
+        require(result.returncode == 0,
+                "ICMP preflight failed. Review ping permissions (id ncm, sysctl net.ipv4.ping_group_range).")
+    # Runs without retention cleanup. This validates the app's JSON decoding,
+    # schema and accessibility as the non-root service account.
+    run_user("-init-db")
+    print("Starting NCM. Configured history retention is now applied.", flush=True)
+    try:
+        subprocess.run(["systemctl", "start", UNIT], check=True)
+        time.sleep(2)
+        require(service_active(), "NCM did not remain active. See: sudo journalctl -u ncm -n 50 --no-pager")
+    except (RuntimeError, subprocess.CalledProcessError):
+        # This invocation started the previously inactive service.
+        subprocess.run(["systemctl", "stop", UNIT], check=False)
+        raise
+    subprocess.run(["systemctl", "enable", UNIT], check=True)
+    print("NCM service started and enabled. Verify with sudo systemctl status ncm --no-pager")
+
+def suggested_source():
+    name = os.environ.get("SUDO_USER")
+    try:
+        home = Path(pwd.getpwnam(name).pw_dir) if name else Path.home()
+    except KeyError:
+        home = Path.home()
+    return home / "projects/ncm_step07"
+
+def interactive():
+    require(sys.stdin.isatty(), "Run sudo ncm-setup from an interactive terminal.")
+    print("NCM setup — v0.10.3\nConfiguration:", CONFIG)
+    if not DATABASE.exists():
+        print("No database in the installed directory.")
+        if yes_no("Import an existing NCM schema 7 installation?"):
+            default = suggested_source()
+            source = input(f"Source project directory [{default}]: ").strip() or str(default)
+            subprocess.run(["/usr/bin/ncm-import-existing", source], check=True)
+        elif yes_no("Initialize a NEW database using current configuration?"):
+            validate_config()
+            run_user("-init-db")
+        else:
+            print("Database initialization skipped. Configure or import before activating the service.")
+            return
+    validate_config()
+    users, admins, _ = inspect_db()
+    if admins == 0:
+        require(users == 0, "Existing users found but no active admin. Review administrator recovery.")
+        if not yes_no("Create the first administrator now?"):
+            print("Setup deferred. An administrator is required before startup.")
+            return
+        name = input("Administrator username [admin]: ").strip() or "admin"
+        run_user("-create-admin", name)
+        _, admins, _ = inspect_db()
+        require(admins > 0, "Administrator creation did not complete.")
+    cfg = json.loads(CONFIG.read_text(encoding="utf-8"))
+    retention = cfg.get("retention") or {}
+    print(f"Retention: history={retention.get('history_days', 30)} days; audit={retention.get('audit_days', 30)} days")
+    print("Starting NCM removes records past the configured retention.")
+    if yes_no("Enable and start NCM service now?"):
+        activate()
+    else:
+        print("Service activation skipped (No). Existing service state is unchanged.")
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--start-if-ready", action="store_true", help="Noninteractive activation only; never creates or imports a database")
+    args = parser.parse_args()
+    try:
+        require(os.geteuid() == 0, "Run with sudo.")
+        if args.start_if_ready:
+            activate()
+        else:
+            interactive()
+    except (OSError, RuntimeError, ValueError, KeyError, TypeError, subprocess.CalledProcessError) as exc:
+        print(f"NCM setup deferred/failed: {exc}", file=sys.stderr)
+        return 1
+    except (KeyboardInterrupt, EOFError):
+        print("\nSetup cancelled.", file=sys.stderr)
+        return 1
+    return 0
+
+if __name__ == "__main__":
+    sys.exit(main())

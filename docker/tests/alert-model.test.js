@@ -1,0 +1,18 @@
+"use strict";
+const assert=require("node:assert/strict"),Queue=require("../internal/web/assets/alert-model.js");
+const row=(id,sound=1,version=0)=>({incident_id:id,monitor_id:id,name:"Monitor "+id,sound_id:sound,sound_updated_at_ms:version});
+const q=new Queue(30000);
+q.replace([row(3),row(1),row(2,4)]);
+assert.equal(q.count,3);
+assert.equal(q.next(1000).incident_id,1);q.mark(q.next(1000),1000);
+assert.equal(q.next(1000).incident_id,2);q.mark(q.next(1000),1000);
+assert.equal(q.next(1000).incident_id,3);q.mark(q.next(1000),1000);
+assert.equal(q.next(30999),null);
+assert.equal(q.next(31000).incident_id,1);
+q.replace([row(2,4),row(3)]);assert.equal(q.contains(row(1)),false);assert.equal(q.next(31000).incident_id,2);
+q.mark(q.next(31000),31000);
+q.replace([row(2,4,1),row(3)]);assert.equal(q.contains(row(2,4)),false);
+assert.equal(q.next(31000).incident_id,2,"sound replacement immediately eligible");
+q.replace([]);assert.equal(q.count,0);assert.equal(q.next(90000),null);
+q.replace([row(5)]);q.clear();assert.equal(q.count,0);
+console.log("Sound alert model: fair queue, repeat interval, acknowledgment/recovery removal, sound replacement — PASS");

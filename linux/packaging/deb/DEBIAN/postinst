@@ -1,0 +1,59 @@
+#!/bin/sh
+set -eu
+# Let debconf select the appropriate interactive/noninteractive frontend.
+. /usr/share/debconf/confmodule
+if [ "$1" = configure ]; then
+    if ! getent passwd ncm >/dev/null; then
+        if getent group ncm >/dev/null; then
+            adduser --system --ingroup ncm --home /var/lib/ncm --no-create-home --shell /usr/sbin/nologin ncm
+        else
+            adduser --system --group --home /var/lib/ncm --no-create-home --shell /usr/sbin/nologin ncm
+        fi
+    fi
+    if ! getent group ncm >/dev/null || [ "$(id -gn ncm)" != ncm ] || [ "$(id -u ncm)" -eq 0 ]; then
+        echo "NCM requires a dedicated non-root ncm user and primary group ncm." >&2
+        exit 1
+    fi
+    # Don't repurpose an existing interactive login account.
+    case "$(getent passwd ncm | cut -d: -f7)" in
+        */nologin|*/false) ;;
+        *) echo "Existing ncm account has an interactive shell; review before installing." >&2; exit 1;;
+    esac
+    for d in /opt/ncm /etc/ncm /etc/ncm/tls /etc/ncm/ca /var/lib/ncm; do
+        if [ -L "$d" ]; then echo "Refusing symlink at $d" >&2; exit 1; fi
+    done
+    install -d -o root -g ncm -m 0750 /opt/ncm /etc/ncm /etc/ncm/tls /etc/ncm/ca
+    install -d -o ncm -g ncm -m 0700 /var/lib/ncm
+    if [ -L /etc/ncm/config.json ]; then echo "Refusing symlink config.json" >&2; exit 1; fi
+    if [ ! -e /etc/ncm/config.json ]; then
+        install -o root -g ncm -m 0640 /usr/share/ncm/config.default.json /etc/ncm/config.json
+    else
+        test -f /etc/ncm/config.json
+        chown root:ncm /etc/ncm/config.json
+        chmod 0640 /etc/ncm/config.json
+    fi
+    if [ -d /run/systemd/system ]; then
+        systemctl daemon-reload
+    fi
+    # Never reuse a previously accepted Yes on a later package install.
+    db_set ncm/start-service false
+    db_fset ncm/start-service seen false
+    db_input high ncm/start-service || true
+    start_choice=false
+    if db_go; then
+        db_get ncm/start-service
+        start_choice="$RET"
+    fi
+    db_stop
+    if [ "$start_choice" = true ]; then
+        if /usr/bin/ncm-setup --start-if-ready; then
+            echo "NCM service activation completed or service already active."
+        else
+            echo "NCM installed, but activation was deferred. Run sudo ncm-setup."
+        fi
+    else
+        echo "NCM installed. Service activation skipped (No)."
+    fi
+    echo "Run sudo ncm-setup to import/create the database and choose Yes/No to activate."
+    echo "Guide: /usr/share/doc/ncm/INSTALL.md"
+fi

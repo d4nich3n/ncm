@@ -1,0 +1,21 @@
+/* A consistent, high contrast table header on every NCM list. */
+.table-wrap, .auth-table { max-height: min(66vh, 680px); overflow: auto; }
+.table-wrap table, .auth-table table { border-collapse: separate; border-spacing: 0; }
+.table-wrap table thead th, .auth-table table thead th {
+  background: #233d55; color: #f7fbff; font-size: 12px; font-weight: 650;
+  text-transform: none; letter-spacing: .015em; text-align: left;
+  position: sticky; top: 0; z-index: 2; border-block: 0;
+  border-bottom: 2px solid #132b40; vertical-align: middle;
+}
+table thead th .sort-button {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  width: 100%; padding: 0; border: 0; background: transparent; color: inherit;
+  font: inherit; text-align: left; cursor: pointer; white-space: nowrap;
+}
+table thead th .sort-button:hover { color: #9aebed; }
+table thead th .sort-button:focus-visible { outline: 2px solid #91e3ed; outline-offset: 4px; border-radius: 2px; }
+table thead th .sort-arrow { color: #c1d1df; font-size: 14px; line-height: 1; }
+table thead th[aria-sort="ascending"], table thead th[aria-sort="descending"] { background: #294e67; }
+table thead th[aria-sort="ascending"] .sort-arrow, table thead th[aria-sort="descending"] .sort-arrow { color: #9aebed; }
+.auth-table tbody tr:hover, .table-wrap tbody tr:hover { background-color: #f0f6fa; }
+.table-wrap tbody tr.row-down:hover { background-color: #fff3f4; }

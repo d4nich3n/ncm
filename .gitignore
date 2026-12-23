@@ -1,0 +1,53 @@
+# Go build outputs and release packages
+**/bin/
+**/dist/
+**/build/
+**/release/
+**/ncm.exe
+*.exe
+*.deb
+*.zip
+*.tar.gz
+*.test
+coverage.out
+
+# NCM runtime state (keep source configuration examples tracked)
+**/data/
+**/logs/
+**/tls/
+**/config/tls/
+**/config/ca/
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+*.sqlite-*
+*.log
+*.lock
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.crt
+*.pfx
+*.p12
+*.local.json
+
+# Editor / OS / Python
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+__pycache__/
+*.pyc
+/linux/ncm
+/windows/ncm
+/docker/ncm
+/linux/packaging/ncm
+/docker/packaging/ncm
+
+# Debian package source scripts are not build artifacts.
+!/linux/packaging/deb/usr/bin/
+!/linux/packaging/deb/usr/bin/ncm-setup
+!/linux/packaging/deb/usr/bin/ncm-import-existing

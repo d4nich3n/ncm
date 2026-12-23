@@ -1,0 +1,51 @@
+version: "3.8"
+services:
+  ncm:
+    image: "${NCM_IMAGE}"
+    user: "10001:10001"
+    read_only: true
+    sysctls:
+      net.ipv4.ping_group_range: "10001 10001"
+    cap_drop:
+      - ALL
+    ports:
+      - target: 8080
+        published: ${NCM_PORT:-8080}
+        protocol: tcp
+        mode: host
+    volumes:
+      - type: bind
+        source: "${NCM_DATA_ROOT}/config"
+        target: /etc/ncm
+        read_only: true
+      - type: bind
+        source: "${NCM_DATA_ROOT}/data"
+        target: /var/lib/ncm
+      - type: tmpfs
+        target: /tmp
+        tmpfs:
+          size: 33554432
+    logging:
+      driver: none
+    healthcheck:
+      test: ["CMD", "curl", "-fks", "-o", "/dev/null", "--max-time", "3", "https://127.0.0.1:8080/livez"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    stop_grace_period: 30s
+    deploy:
+      replicas: 1
+      placement:
+        constraints:
+          - node.labels.ncm == true
+      update_config:
+        order: stop-first
+      rollback_config:
+        order: stop-first
+      restart_policy:
+        condition: any
+        delay: 5s
+      resources:
+        limits:
+          memory: 512M

@@ -1,0 +1,12 @@
+{
+  "app_name": "NOC Connectivity Monitor",
+  "listen_address": "127.0.0.1",
+  "port": 8080,
+  "database_path": "/var/lib/ncm/ncm.db",
+  "max_concurrent_checks": 20,
+  "retention": {
+    "history_days": 30,
+    "audit_days": 30,
+    "cleanup_interval_hours": 24
+  }
+}

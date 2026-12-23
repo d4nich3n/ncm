@@ -1,0 +1,215 @@
+#!/usr/bin/env python3
+"""Explicit, non-destructive copy of an existing NCM schema-7 deployment."""
+import argparse
+from contextlib import closing
+import grp
+import hashlib
+import json
+import os
+from pathlib import Path
+import pwd
+import shutil
+import sqlite3
+import sys
+import tempfile
+
+DEFAULT_ETC = Path("/etc/ncm")
+DEFAULT_STATE = Path("/var/lib/ncm")
+TEMPLATE = Path("/usr/share/ncm/config.default.json")
+
+def abort(message):
+    raise RuntimeError(message)
+
+def resolve_file(root, value):
+    if not isinstance(value, str) or not value.strip():
+        abort("Invalid or empty file path in source configuration")
+    path = Path(value)
+    path = (path if path.is_absolute() else root / path).resolve(strict=True)
+    if not path.is_file():
+        abort(f"Not a regular file: {path}")
+    return path
+
+def running_ncm():
+    running = []
+    for p in Path("/proc").iterdir():
+        if not p.name.isdecimal():
+            continue
+        try:
+            exe = os.readlink(p / "exe").removesuffix(" (deleted)")
+            comm = (p / "comm").read_text().strip()
+            if Path(exe).name == "ncm" or comm == "ncm":
+                running.append(int(p.name))
+        except (OSError, UnicodeError):
+            pass
+    return sorted(running)
+
+def verify_db(conn):
+    if conn.execute("PRAGMA user_version").fetchone()[0] != 7:
+        abort("Source must use SQLite schema 7 (e.g. NCM v0.10.2 or v0.10.3)")
+    integrity = conn.execute("PRAGMA integrity_check").fetchall()
+    if integrity != [("ok",)]:
+        abort(f"SQLite integrity check failed: {integrity[:5]}")
+    if conn.execute("PRAGMA foreign_key_check").fetchone() is not None:
+        abort("SQLite foreign key check failed")
+
+def secure(path, uid, gid, mode):
+    os.chown(path, uid, gid)
+    os.chmod(path, mode)
+
+def ensure_directory(path):
+    if path.is_symlink() or not path.is_dir():
+        abort(f"Expected installed directory (not a symlink): {path}")
+
+def import_existing(source, etc, state, template, uid, gid, *, check_process=True):
+    source = Path(source).resolve(strict=True)
+    etc, state = Path(etc), Path(state)
+    for d in (etc, state, etc / "tls", etc / "ca"):
+        ensure_directory(d)
+    if check_process:
+        pids = running_ncm()
+        if pids:
+            abort(f"NCM appears to be running (PIDs: {pids}); stop it gracefully before importing.")
+    source_config = resolve_file(source, "config.json")
+    cfg = json.loads(source_config.read_text(encoding="utf-8"))
+    if not isinstance(cfg, dict):
+        abort("Source config must be a JSON object")
+    src_db = resolve_file(source, cfg.get("database_path", "data/ncm.db"))
+    target_db = state / "ncm.db"
+    target_cfg = etc / "config.json"
+    # Do not replace an already initialized installation.
+    for candidate in (target_db, state / "ncm.db-wal", state / "ncm.db-shm"):
+        if candidate.exists() or candidate.is_symlink():
+            abort(f"Destination database or sidecar already exists: {candidate}")
+    if target_cfg.is_symlink():
+        abort("Refusing symbolic-link destination config")
+    default_bytes = template.read_bytes()
+    old_cfg = target_cfg.read_bytes() if target_cfg.exists() else None
+    if old_cfg is not None and old_cfg != default_bytes:
+        abort(f"Destination config is not the untouched installer default: {target_cfg}; review it before importing.")
+    tls = []
+    cert, key = cfg.get("tls_cert_file", ""), cfg.get("tls_key_file", "")
+    if bool(cert) != bool(key):
+        abort("Source TLS certificate/key must be configured together")
+    if cert:
+        tls = [(resolve_file(source, cert), etc / "tls/ncm.crt"),
+               (resolve_file(source, key), etc / "tls/ncm.key")]
+    cfg["database_path"] = str(target_db)
+    if tls:
+        cfg["tls_cert_file"] = str(tls[0][1])
+        cfg["tls_key_file"] = str(tls[1][1])
+    created = []
+    committed = False
+    with tempfile.TemporaryDirectory(prefix=".ncm-import-", dir=state) as db_stage, \
+         tempfile.TemporaryDirectory(prefix=".ncm-import-", dir=etc) as etc_stage:
+        db_stage, etc_stage = Path(db_stage), Path(etc_stage)
+        staged_db = db_stage / "ncm.db"
+        # Work on a private copy, including any surviving WAL/rollback
+        # journal. Opening the original as root, even read-only, could
+        # create SQLite sidecars owned by root. The older process must
+        # be stopped; verify source files did not change during the copy.
+        snapshot = db_stage / "source"
+        snapshot.mkdir(mode=0o700)
+        snap_db = snapshot / "ncm.db"
+        def fingerprint(path):
+            try:
+                st = path.stat()
+                return (st.st_ino, st.st_size, st.st_mtime_ns)
+            except FileNotFoundError:
+                return None
+        sources = [(src_db, snap_db)] + [
+            (Path(str(src_db) + suffix), Path(str(snap_db) + suffix))
+            for suffix in ("-wal", "-journal")
+        ]
+        before = [fingerprint(src) for src, _ in sources]
+        for (src, dest), info in zip(sources, before):
+            if info is not None:
+                shutil.copyfile(src, dest)
+        if before != [fingerprint(src) for src, _ in sources]:
+            abort("Source database changed during copy; stop all writers and retry")
+        with closing(sqlite3.connect(snap_db, timeout=10)) as src:
+            with closing(sqlite3.connect(staged_db, timeout=10)) as dst:
+                src.backup(dst)
+                # Store a self-contained database; no staged WAL sidecars.
+                dst.execute("PRAGMA journal_mode=DELETE")
+                verify_db(dst)
+                dst.execute("PRAGMA foreign_keys=ON")
+                ca_files = {}
+                for monitor_id, name, options in dst.execute("SELECT id,name,options_json FROM monitors").fetchall():
+                    obj = json.loads(options)
+                    if not isinstance(obj, dict):
+                        abort(f"Monitor {name}: invalid protocol options")
+                    ca = obj.get("ca_file")
+                    if not ca:
+                        continue
+                    try:
+                        ca_src = resolve_file(source, ca)
+                    except (OSError, RuntimeError) as exc:
+                        abort(f"Monitor {name}: cannot import ca_file: {exc}")
+                    data = ca_src.read_bytes()
+                    digest = hashlib.sha256(data).hexdigest()
+                    ca_dest = etc / "ca" / (digest + ".pem")
+                    ca_files[ca_dest] = data
+                    obj["ca_file"] = str(ca_dest)
+                    dst.execute("UPDATE monitors SET options_json=? WHERE id=?",
+                                (json.dumps(obj, ensure_ascii=False, separators=(",", ":")), monitor_id))
+                dst.commit()
+                verify_db(dst)
+                monitor_count = dst.execute("SELECT COUNT(*) FROM monitors").fetchone()[0]
+                user_count = dst.execute("SELECT COUNT(*) FROM users").fetchone()[0]
+        secure(staged_db, uid, gid, 0o600)
+        staged_cfg = etc_stage / "config.json"
+        staged_cfg.write_text(json.dumps(cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        secure(staged_cfg, 0, gid, 0o640)
+        staged = []
+        for index, (src, dest) in enumerate(tls):
+            tmp = etc_stage / f"tls-{index}"
+            shutil.copyfile(src, tmp)
+            secure(tmp, 0, gid, 0o640)
+            staged.append((tmp, dest))
+        for index, (dest, data) in enumerate(ca_files.items()):
+            tmp = etc_stage / f"ca-{index}"
+            tmp.write_bytes(data)
+            secure(tmp, 0, gid, 0o640)
+            staged.append((tmp, dest))
+        # Publish data and credentials without overwriting any file. Publish
+        # config last; before that, a failure can be rolled back by removing
+        # only the new files created by this invocation.
+        try:
+            for tmp, dest in staged + [(staged_db, target_db)]:
+                os.link(tmp, dest)
+                created.append(dest)
+            if target_cfg.is_symlink() or (target_cfg.read_bytes() if target_cfg.exists() else None) != old_cfg:
+                abort("Destination configuration changed during import")
+            if old_cfg is None:
+                os.link(staged_cfg, target_cfg)
+            else:
+                os.replace(staged_cfg, target_cfg)
+            committed = True
+        finally:
+            if not committed:
+                for path in reversed(created):
+                    path.unlink(missing_ok=True)
+    print(f"Imported schema 7: {monitor_count} monitors, {user_count} users.")
+    print(f"Database: {target_db}; config: {target_cfg}")
+    print("Source directory was not modified. NCM service was not started.")
+    print("Review retention before normal startup; old records may be purged on startup.")
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("source", type=Path, help="Existing project directory containing config.json")
+    args = parser.parse_args()
+    if os.geteuid() != 0:
+        parser.error("Run using sudo")
+    try:
+        user = pwd.getpwnam("ncm")
+        group = grp.getgrnam("ncm")
+        if user.pw_uid == 0 or user.pw_gid != group.gr_gid:
+            abort("Dedicated non-root ncm account required")
+        import_existing(args.source, DEFAULT_ETC, DEFAULT_STATE, TEMPLATE, user.pw_uid, group.gr_gid)
+    except (OSError, sqlite3.Error, ValueError, KeyError, RuntimeError) as exc:
+        print(f"Import refused/failed: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+if __name__ == "__main__":
+    sys.exit(main())

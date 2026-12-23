@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+if [ -d /run/systemd/system ]; then
+    systemctl daemon-reload
+fi
+# Discard package-specific debconf selections, while retaining deployment data.
+if [ "$1" = purge ] && [ -r /usr/share/debconf/confmodule ]; then
+    . /usr/share/debconf/confmodule
+    db_purge || true
+    db_stop
+fi
+# Intentional: even purge leaves runtime data, TLS and config in place.
