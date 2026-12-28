@@ -1,8 +1,8 @@
-# NCM Linux source v0.10.3 / package 0.10.3-1
+# NCM Linux source v0.11.0 / package 0.11.0-1
 
 This is the complete application source plus the Debian packaging template
 and package helper tests. The production installer is separate:
-`ncm_0.10.3-1_amd64.deb`. Do not distribute this archive to operators who
+`ncm_0.11.0-1_amd64.deb`. Do not distribute this archive to operators who
 only require the installer.
 
 ## Prerequisites (development host)
@@ -34,8 +34,8 @@ install -D -m 0755 bin/ncm "$stage/opt/ncm/ncm"
 ln -s /opt/ncm/ncm "$stage/usr/bin/ncm"
 chmod 0755 "$stage"/DEBIAN/postinst "$stage"/DEBIAN/prerm "$stage"/DEBIAN/postrm
 chmod 0755 "$stage/usr/bin/ncm-setup" "$stage/usr/bin/ncm-import-existing"
-dpkg-deb --root-owner-group --build "$stage" ncm_0.10.3-1_amd64.deb
-dpkg-deb -I ncm_0.10.3-1_amd64.deb
+dpkg-deb --root-owner-group --build "$stage" ncm_0.11.0-1_amd64.deb
+dpkg-deb -I ncm_0.11.0-1_amd64.deb
 ```
 
 Application tests: `go test ./...`; see README.md and tests/ for UI and

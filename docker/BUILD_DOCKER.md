@@ -1,4 +1,4 @@
-# NCM Docker source v0.10.3-docker.1
+# NCM Docker source v0.11.0-docker.1
 
 This source fork is separate from the original Linux and Windows binaries.
 Only the Docker build enables the dedicated profile DB and RAM runtime

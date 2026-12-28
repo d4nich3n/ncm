@@ -12,6 +12,9 @@
  const sorting=globalThis.NCMTableSort;
  let sort={key:flap?"episodes":"started",dir:"desc"};
  let offset=0, total=0, filters={}, revision=0, selected=null, cursor=0, detailRevision=0, busy=false, listLoading=false;
+ const groupRefs=e=>e.groups?.length?e.groups:[{name:e.group}];
+ const groupText=e=>groupRefs(e).map(g=>g.name).join(" · ");
+ const groupMatches=(e,name)=>groupRefs(e).some(g=>g.name===name||g.parent_name===name);
  const fields=["search","group","type","from","to","status","ack"];
  $("incident-table").className="incident-table view-"+view;
  $("page-title").textContent=views[view][0];$("description").textContent=views[view][1];
@@ -30,7 +33,7 @@
  function state(e){return e.kind==="transient"?"TRANSIENT":e.recovered_at_ms!==null?"RECOVERED":e.closed_at_ms!==null?"CLOSED":"OPEN";}
  function elapsed(e){return (e.recovered_at_ms??e.closed_at_ms??Date.now())-e.started_at_ms;}
  function headline(cols){sorting.header(document,$("head"),cols,sort,key=>{sort=sorting.next(sort,key);offset=0;headline(cols);load(true);});}
- function monitor(e){const d=el("div");d.append(el("strong",e.name),el("small",e.group+" · "+e.type),el("small",endpoint(e)));return d;}
+ function monitor(e){const d=el("div");d.append(el("strong",e.name),el("small",groupText(e)+" · "+e.type),el("small",endpoint(e)));return d;}
  async function api(path,method="GET",body={}){
   const options={method,credentials:"same-origin",cache:"no-store",headers:{Accept:"application/json"}};
   if(method!=="GET"){options.headers["Content-Type"]="application/json";options.headers["X-NCM-Management"]="1";options.body=JSON.stringify(body);}
@@ -65,7 +68,7 @@
   finish(p.rows.length);
  }
  function renderFlaps(rows){
-  rows=rows.filter(e=>(!filters.search||(e.name+" "+e.host).toLowerCase().includes(filters.search.toLowerCase()))&&(!filters.group||e.group===filters.group)&&(!filters.type||e.type===filters.type));
+  rows=rows.filter(e=>(!filters.search||(e.name+" "+e.host).toLowerCase().includes(filters.search.toLowerCase()))&&(!filters.group||groupMatches(e,filters.group))&&(!filters.type||e.type===filters.type));
   total=rows.length;$("total").textContent=total;
   headline([["Monitor ID","id"],["Monitor","name"],["Status"],["Episodes (10 min)","episodes"],["Transient","transients"],["Incidents recovered","incidents"],["Last recovery","recovery"]]);
   rows=sorting.rows(rows,sort,{id:e=>e.monitor_id,name:e=>e.name,episodes:e=>e.episodes,transients:e=>e.transients,incidents:e=>e.incidents,recovery:e=>e.last_recovery_ms},e=>e.monitor_id);
@@ -81,7 +84,7 @@
   try{
     const result=await api(flap?root+"/flapping":root+"?"+query());
     if(rev!==revision)return;
-    const count=flap?result.filter(e=>(!filters.search||(e.name+" "+e.host).toLowerCase().includes(filters.search.toLowerCase()))&&(!filters.group||e.group===filters.group)&&(!filters.type||e.type===filters.type)).length:result.total;
+    const count=flap?result.filter(e=>(!filters.search||(e.name+" "+e.host).toLowerCase().includes(filters.search.toLowerCase()))&&(!filters.group||groupMatches(e,filters.group))&&(!filters.type||e.type===filters.type)).length:result.total;
     if(offset>0&&offset>=count){offset=Math.max(0,Math.floor(Math.max(0,count-1)/50)*50);return load(true);}
     if(flap)renderFlaps(result);else renderEvents(result);
   }catch(e){if(rev===revision){notice("Data may be stale: "+e.message,true);$("last-sync").textContent="Sync failed";}}
@@ -89,7 +92,7 @@
  }
  function meta(label,value){const d=el("div");d.append(el("label",label),el("span",value));return d;}
  function renderDetail(d,append=false){
-  const e=d.event;$("detail-title").textContent="Incident #"+e.id;$("detail-sub").textContent=e.name+" · "+e.group+" · "+endpoint(e);
+  const e=d.event;$("detail-title").textContent="Incident #"+e.id;$("detail-sub").textContent=e.name+" · "+groupText(e)+" · "+endpoint(e);
   $("detail-meta").replaceChildren(meta("Status",state(e)),meta("Duration",duration(elapsed(e))),meta("First failure",fmt(e.started_at_ms)),meta("Last failure reason",e.reason||"—"),meta("Acknowledgment",e.acknowledged_at_ms?e.acknowledged_by+" · "+fmt(e.acknowledged_at_ms):"Pending"),meta("Ended",fmt(e.recovered_at_ms??e.closed_at_ms)));
   $("acknowledge").hidden=state(e)!=="OPEN"||e.acknowledged_at_ms!==null;
   const timeline=[{t:e.started_at_ms,n:"Incident started (first failed check)"},{t:e.acknowledged_at_ms,n:"Acknowledged by "+e.acknowledged_by},{t:e.recovered_at_ms,n:"Recovery confirmed by monitoring engine"},{t:e.closed_at_ms,n:"Administratively closed: "+e.closure_reason}].filter(x=>x.t!==null).sort((a,b)=>a.t-b.t);

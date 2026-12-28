@@ -22,6 +22,9 @@
     lastSync: null, headerSort: null, page: 1, loading: false, timer: null, dialogMode: null, dialogID: null
   };
 
+  const groupRefs=m=>m.groups?.length?m.groups:[{name:m.group||"Default"}];
+  const groupLabels=m=>groupRefs(m).map(g=>g.name).join(" · ");
+  const groupKeys=m=>[...new Set(groupRefs(m).flatMap(g=>[g.name,g.parent_name].filter(Boolean)))];
   function element(tag, className, value) {
     const node = document.createElement(tag);
     if (className) node.className = className;
@@ -125,7 +128,7 @@
     text("down-count", state.loaded ? t.DOWN : "—");
     text("unknown-count", state.loaded ? t.UNKNOWN : "—");
     text("up-sub", state.loaded && t.ALL ? Math.round(t.UP / t.ALL * 100) + "% of matching monitors" : "—");
-    text("total-sub", state.loaded ? new Set(records.map(m => m.group || "Default")).size + " monitor group(s)" : "Enabled monitors");
+    text("total-sub", state.loaded ? new Set(records.flatMap(groupKeys)).size + " monitor group(s)" : "Enabled monitors");
     text("down-sub", t.recovering ? t.recovering + " awaiting recovery" : "Confirmed failures");
     text("nav-problem-count", state.loaded ? global.DOWN : "—");
     $("nav-problem-count").classList.toggle("has-problems", state.loaded && global.DOWN > 0);
@@ -154,7 +157,7 @@
   }
 
   function refreshFilters() {
-    refreshOptions(dom.group, new Set(state.monitors.map(m => String(m.group || "Default"))), "All groups", x => x);
+    refreshOptions(dom.group, new Set(state.monitors.flatMap(groupKeys)), "All groups", x => x);
     refreshOptions(dom.type, new Set(state.monitors.map(m => String(m.type || "unknown"))), "All types", x => Object.hasOwn(typeLabels, x) ? typeLabels[x] : x);
   }
 
@@ -162,10 +165,10 @@
     const q = dom.search.value.trim().toLowerCase();
     const group = dom.group.value, type = dom.type.value, status = dom.status.value;
     const result = state.monitors.filter(m => {
-      if (group && (m.group || "Default") !== group) return false;
+      if (group && !groupKeys(m).includes(group)) return false;
       if (type && m.type !== type) return false;
       if (status !== "ALL" && stateOf(m) !== status) return false;
-      return !q || [m.name, m.target, m.group, typeOf(m), m.last_error].some(v => String(v || "").toLowerCase().includes(q));
+      return !q || [m.name, m.target, groupLabels(m), typeOf(m), m.last_error].some(v => String(v || "").toLowerCase().includes(q));
     });
     if (state.headerSort) return sorting.rows(result,state.headerSort,{name:m=>m.name,type:typeOf,target:m=>m.target,status:stateOf,latency:m=>m.last_latency_ms,recent:m=>asDate(m.last_check)?.getTime()});
     const byName = (a,b) => String(a.name || "").localeCompare(String(b.name || ""), undefined, {numeric: true}) || Number(a.id) - Number(b.id);
@@ -185,7 +188,7 @@
     const status = stateOf(m);
     const row = element("tr", status === "DOWN" ? "row-down" : pendingFailure(m) || m.persistence_error ? "row-pending" : "");
     const nameCell = element("td");
-    nameCell.append(element("div", "monitor-name", m.name || "Unnamed monitor"), element("span", "monitor-group", m.group || "Default"));
+    nameCell.append(element("div", "monitor-name", m.name || "Unnamed monitor"), element("span", "monitor-group", groupLabels(m)));
     const typeCell = element("td"); typeCell.append(element("span", "type-tag", typeOf(m)));
     const targetCell = element("td"); const target = element("span", "target", m.target || "—");
     target.title = String(m.target || ""); targetCell.append(target);
@@ -294,7 +297,7 @@
     content.append(statusLine);
     const grid = element("dl", "details-grid");
     grid.append(
-      detailField("Group", m.group || "Default"), detailField("Type", typeOf(m)),
+      detailField("Groups", groupLabels(m)), detailField("Type", typeOf(m)),
       detailField("Target", m.target, true),
       detailField("Check time", duration(m.last_latency_ms)), detailField("Last check", formatTime(m.last_check, true)),
       detailField("Check interval", count(m.interval_seconds) + " sec"), detailField("Timeout", count(m.timeout_seconds) + " sec"),

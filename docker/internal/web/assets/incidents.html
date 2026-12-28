@@ -21,7 +21,7 @@
 <section id="metrics" class="summary inc-summary"><div class="metric"><div class="metric-head" id="count-label">Matching incidents</div><strong class="metric-number" id="total">—</strong></div><div class="metric" id="ack-metric"><div class="metric-head">Acknowledged</div><strong class="metric-number tone-up" id="ack-count">—</strong></div><div class="metric" id="pending-metric"><div class="metric-head">Unacknowledged</div><strong class="metric-number tone-down" id="pending-count">—</strong></div></section>
 <section class="panel"><div class="incident-filters" id="filters">
 <label>Monitor / host<input type="search" id="search" placeholder="Name or IP"></label>
-<label>Group (exact)<input type="text" id="group" placeholder="All groups"></label>
+<label>Group or parent (exact path)<input type="text" id="group" placeholder="All groups"></label>
 <label>Check type<select id="type"><option value="">All</option><option>icmp</option><option>tcp</option><option>tcp_request</option><option>udp_request</option><option>http</option><option>http_content</option><option>http_request</option><option>dns</option><option>tls</option><option>mqtt</option></select></label>
 <label class="event-filter">From (local time)<input type="datetime-local" id="from"></label><label class="event-filter">To (exclusive)<input type="datetime-local" id="to"></label>
 <label id="status-filter">Status<select id="status"><option value="">All</option><option value="recovered">Recovered</option><option value="closed">Administratively closed</option></select></label>

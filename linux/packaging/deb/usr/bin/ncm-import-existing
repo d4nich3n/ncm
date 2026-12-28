@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Explicit, non-destructive copy of an existing NCM schema-7 deployment."""
+"""Explicit, non-destructive copy of an existing NCM schema-7/8 deployment."""
 import argparse
 from contextlib import closing
 import grp
@@ -44,8 +44,8 @@ def running_ncm():
     return sorted(running)
 
 def verify_db(conn):
-    if conn.execute("PRAGMA user_version").fetchone()[0] != 7:
-        abort("Source must use SQLite schema 7 (e.g. NCM v0.10.2 or v0.10.3)")
+    if conn.execute("PRAGMA user_version").fetchone()[0] not in (7, 8):
+        abort("Source must use SQLite schema 7 or 8 (NCM v0.10.2–v0.11.0)")
     integrity = conn.execute("PRAGMA integrity_check").fetchall()
     if integrity != [("ok",)]:
         abort(f"SQLite integrity check failed: {integrity[:5]}")
@@ -189,7 +189,7 @@ def import_existing(source, etc, state, template, uid, gid, *, check_process=Tru
             if not committed:
                 for path in reversed(created):
                     path.unlink(missing_ok=True)
-    print(f"Imported schema 7: {monitor_count} monitors, {user_count} users.")
+    print(f"Imported NCM database: {monitor_count} monitors, {user_count} users.")
     print(f"Database: {target_db}; config: {target_cfg}")
     print("Source directory was not modified. NCM service was not started.")
     print("Review retention before normal startup; old records may be purged on startup.")

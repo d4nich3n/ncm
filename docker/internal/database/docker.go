@@ -93,8 +93,8 @@ func OpenDocker(ctx context.Context, path string) (*Store, error) {
 			if e != nil {
 				return nil, fmt.Errorf("read profile database: %w", e)
 			}
-			if app != dockerApplicationID || version != 7 {
-				return nil, fmt.Errorf("not an NCM Docker profile database (application_id=%d, schema=%d); use -import-profiles with an offline schema-7 backup", app, version)
+			if app != dockerApplicationID || (version != 7 && version != 8) {
+				return nil, fmt.Errorf("not an NCM Docker profile database (application_id=%d, schema=%d); use -import-profiles with an offline schema-7/8 backup", app, version)
 			}
 		}
 	} else if !os.IsNotExist(e) {
@@ -141,21 +141,38 @@ func OpenDocker(ctx context.Context, path string) (*Store, error) {
 			if e = tx.Commit(); e != nil {
 				return e
 			}
-		} else if app != dockerApplicationID || version != 7 {
+			version = 7
+		} else if app != dockerApplicationID || (version != 7 && version != 8) {
 			return fmt.Errorf("invalid Docker profile schema")
+		}
+		if version == 7 {
+			tx, e := db.BeginTx(ctx, nil)
+			if e != nil {
+				return e
+			}
+			defer tx.Rollback()
+			if _, e = tx.ExecContext(ctx, migrationV8Profiles); e != nil {
+				return e
+			}
+			if _, e = tx.ExecContext(ctx, "PRAGMA user_version=8"); e != nil {
+				return e
+			}
+			if e = tx.Commit(); e != nil {
+				return e
+			}
 		}
 		// Fail closed if there is a runtime table or any unexpected table in main.
 		var n int
-		if e := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM main.sqlite_master WHERE type='table' AND name NOT IN ('monitors','monitor_groups','monitor_identities','sounds','users','sqlite_sequence')").Scan(&n); e != nil {
+		if e := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM main.sqlite_master WHERE type='table' AND name NOT IN ('monitors','monitor_groups','monitor_identities','sounds','users','sqlite_sequence','monitor_group_members')").Scan(&n); e != nil {
 			return e
 		}
 		if n != 0 {
 			return fmt.Errorf("unexpected persistent table; refusing startup")
 		}
-		if e := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM main.sqlite_master WHERE type='table' AND name IN ('monitors','monitor_groups','monitor_identities','sounds','users','sqlite_sequence')").Scan(&n); e != nil {
+		if e := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM main.sqlite_master WHERE type='table' AND name IN ('monitors','monitor_groups','monitor_identities','sounds','users','sqlite_sequence','monitor_group_members')").Scan(&n); e != nil {
 			return e
 		}
-		if n != 6 {
+		if n != 7 {
 			return fmt.Errorf("incomplete Docker profile schema")
 		}
 		if e := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM main.sqlite_master WHERE name='connectivity_events'").Scan(&n); e != nil || n != 0 {
@@ -188,7 +205,7 @@ func OpenDocker(ctx context.Context, path string) (*Store, error) {
 }
 
 // ImportDockerProfiles imports ONLY configuration records from an existing
-// schema-7 backup, in one transaction. It refuses a non-pristine destination.
+// schema-7/8 backup, in one transaction. It refuses a non-pristine destination.
 func (s *Store) ImportDockerProfiles(ctx context.Context, path string) error {
 	abs, err := filepath.Abs(path)
 	if err != nil {
@@ -226,8 +243,8 @@ func (s *Store) ImportDockerProfiles(ctx context.Context, path string) error {
 	if err = conn.QueryRowContext(ctx, "PRAGMA importsrc.user_version").Scan(&version); err != nil {
 		return err
 	}
-	if version != 7 || app != 0 {
-		return fmt.Errorf("source must be a standard NCM schema-7 SQLite backup")
+	if (version != 7 && version != 8) || app != 0 {
+		return fmt.Errorf("source must be a standard NCM schema-7/8 SQLite backup")
 	}
 	if err = conn.QueryRowContext(ctx, "PRAGMA importsrc.integrity_check").Scan(&integrity); err != nil || integrity != "ok" {
 		return fmt.Errorf("source integrity check failed: %s %v", integrity, err)
@@ -261,6 +278,11 @@ func (s *Store) ImportDockerProfiles(ctx context.Context, path string) error {
 		"INSERT INTO main.users(id,username,role,enabled,created_at_ms,password_hash) SELECT id,username,role,enabled,created_at_ms,password_hash FROM importsrc.users",
 		"INSERT INTO main.sqlite_sequence(name,seq) SELECT name,seq FROM importsrc.sqlite_sequence AS src WHERE name IN ('monitors','monitor_groups','users') AND NOT EXISTS(SELECT 1 FROM main.sqlite_sequence AS dst WHERE dst.name=src.name)",
 		"UPDATE main.sqlite_sequence SET seq=MAX(seq,COALESCE((SELECT src.seq FROM importsrc.sqlite_sequence AS src WHERE src.name=main.sqlite_sequence.name),0)) WHERE name IN ('monitors','monitor_groups','users')",
+	}
+	if version == 8 {
+		statements[0] = "INSERT INTO main.monitor_groups(id,name,parent_id) SELECT id,name,parent_id FROM importsrc.monitor_groups WHERE name<>'Default' AND parent_id IS NULL"
+		statements = append(statements[:1], append([]string{"INSERT INTO main.monitor_groups(id,name,parent_id) SELECT id,name,parent_id FROM importsrc.monitor_groups WHERE parent_id IS NOT NULL"}, statements[1:]...)...)
+		statements = append(statements, "INSERT OR IGNORE INTO main.monitor_group_members(monitor_id,group_id) SELECT monitor_id,group_id FROM importsrc.monitor_group_members")
 	}
 	for _, q := range statements {
 		if _, err = tx.ExecContext(ctx, q); err != nil {

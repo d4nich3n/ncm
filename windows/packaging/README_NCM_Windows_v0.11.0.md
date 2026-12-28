@@ -1,4 +1,16 @@
-# NCM v0.10.3 — Windows x64
+# NCM v0.11.0 — Windows x64
+
+## v0.11.0 — Multi-group dan sound default enable
+
+- Satu monitor dapat memilih 1–100 group. Parent group mencakup child langsung; hanya dua tingkat.
+- Group dipilih lewat checkbox pada **Configuration → Monitors → Add/Edit**.
+- Pada **Configuration → Groups → Add group**, pilih parent (opsional). Group existing dapat di-rename; parent assignment tidak dapat dipindah guna menjaga hierarki. Buat group baru dan pindahkan monitor bila perlu.
+- Nama child boleh sama di parent berbeda; path lengkap tampil pada dashboard dan histori. Path maksimal 100 karakter, pemisah ` / ` dicadangkan.
+- Parent/child count dan dashboard menghitung setiap monitor satu kali. Group yang masih dipakai (termasuk monitor archive) atau memiliki child tidak dapat dihapus.
+- SQLite v7 → v8: membership lama dimigrasikan otomatis, ID, sound, account, config, dan riwayat native tetap utuh. Histori sebelum upgrade menampilkan group tunggal lama; kejadian baru mencatat seluruh membership saat event dibuat.
+- Sound alert default ON, khusus DOWN dan belum di-ACK. Pilihan Disable/Enable disimpan pada browser; Mute tetap sementara. Jika browser menolak autoplay, klik dashboard saat ada alert yang menunggu untuk memberi izin; kontrol Test tersedia. Jika kebijakan browser tetap memblokir, izinkan audio pada pengaturan situs. Jangan mengandalkan sound sebagai satu-satunya mekanisme alert.
+- Browser mendukung Web Locks: satu tab aktif untuk alert; jika tab tersebut ditutup, tab lain dapat memperoleh lock pada pemeriksaan berikutnya.
+- Sebelum upgrade: stop service/container, backup lengkap konfigurasi dan database (termasuk sidecar jika ada), verifikasi backup. Schema v8 tidak kompatibel dengan binary v0.10.3; rollback memerlukan binary lama **dan** backup database pra-upgrade. Jangan downgrade database in-place.
 
 Installer ZIP berisi `ncm.exe`, skrip CMD/PowerShell, template konfigurasi, checksum dan lisensi dependensi. Tidak memerlukan Go/SQLite DLL. Source code terpisah. Binary native x64 tidak ditandatangani secara digital; verifikasi checksum sebelum menjalankannya.
 
@@ -11,7 +23,7 @@ Installer ZIP berisi `ncm.exe`, skrip CMD/PowerShell, template konfigurasi, chec
 
 Polling dashboard dihitung sebagai aktivitas Admin. Operator dapat berpindah tab dan membiarkan layar NOC menyala 24/7. Cookie Operator tidak mempunyai tanggal kedaluwarsa tetap; penutupan browser dapat menghapusnya sesuai pengaturan browser. Logout, perubahan password/role, disable/delete user tetap mencabut sesi.
 
-**Logout dan login ulang sebagai Operator setelah upgrade.** Session lama dari 0.10.2 tetap mengikuti batas waktu lama, agar token kedaluwarsa tidak berlaku kembali. Session native disimpan di SQLite dan tidak direset hanya karena restart service. Schema tetap 7; config, TLS, profil monitor, sound, akun dan history tetap mengikuti mekanisme native sebelumnya. Retensi tetap sesuai konfigurasi.
+**Logout dan login ulang sebagai Operator setelah upgrade.** Session lama dari 0.10.2 tetap mengikuti batas waktu lama, agar token kedaluwarsa tidak berlaku kembali. Session native disimpan di SQLite dan tidak direset hanya karena restart service. Schema dimigrasikan otomatis ke 8; config, TLS, profil monitor, sound, akun dan history tetap mengikuti mekanisme native sebelumnya. Retensi tetap sesuai konfigurasi.
 
 ## 2. Upgrade Windows Service dari v0.10.2
 

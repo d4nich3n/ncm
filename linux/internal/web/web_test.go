@@ -63,9 +63,9 @@ func TestRoutes(t *testing.T) {
 func TestDashboardAssets(t *testing.T) {
 	h := Handler("<script>alert(1)</script>", fakeDB{}, fakeEngine{})
 	for _, tt := range []struct {
-		path string
+		path        string
 		contentType string
-		contains string
+		contains    string
 	}{
 		{"/", "text/html", "Connectivity overview"},
 		{"/assets/dashboard.css", "text/css", ".summary"},

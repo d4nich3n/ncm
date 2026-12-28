@@ -384,12 +384,13 @@ func (m *Management) register(mux *http.ServeMux, authenticated bool) {
 	}))
 	mux.HandleFunc("POST /api/admin/groups", wrap(func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
-			Name string `json:"name"`
+			Name     string `json:"name"`
+			ParentID *int64 `json:"parent_id"`
 		}
 		if !decodeRequest(w, r, &req) {
 			return
 		}
-		m.mutate(w, func() error { return m.store.CreateGroup(r.Context(), strings.TrimSpace(req.Name)) })
+		m.mutate(w, func() error { return m.store.CreateChildGroup(r.Context(), strings.TrimSpace(req.Name), req.ParentID) })
 	}))
 	mux.HandleFunc("PUT /api/admin/groups/{id}", wrap(func(w http.ResponseWriter, r *http.Request) {
 		id, ok := pathID(w, r)
@@ -397,7 +398,8 @@ func (m *Management) register(mux *http.ServeMux, authenticated bool) {
 			return
 		}
 		var req struct {
-			Name string `json:"name"`
+			Name     string `json:"name"`
+			ParentID *int64 `json:"parent_id"`
 		}
 		if !decodeRequest(w, r, &req) {
 			return

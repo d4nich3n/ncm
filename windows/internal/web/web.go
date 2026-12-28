@@ -11,7 +11,7 @@ import (
 	"ncm/internal/monitor"
 )
 
-const Version = "0.10.3"
+const Version = "0.11.0"
 
 type databaseHealth interface {
 	Ping(context.Context) error

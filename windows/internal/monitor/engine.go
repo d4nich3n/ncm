@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"net"
+	"reflect"
 	"sort"
 	"strconv"
 	"sync"
@@ -42,23 +43,24 @@ func TCPCheck(ctx context.Context, m database.Monitor) error {
 }
 
 type Status struct {
-	ID                   int64      `json:"id"`
-	Name                 string     `json:"name"`
-	Group                string     `json:"group"`
-	Type                 string     `json:"type"`
-	Target               string     `json:"target"`
-	State                string     `json:"state"`
-	ConsecutiveFailures  int        `json:"consecutive_failures"`
-	ConsecutiveSuccesses int        `json:"consecutive_successes"`
-	FailureThreshold     int        `json:"failure_threshold"`
-	RecoveryThreshold    int        `json:"recovery_threshold"`
-	IntervalSeconds      int        `json:"interval_seconds"`
-	TimeoutSeconds       int        `json:"timeout_seconds"`
-	LastCheck            *time.Time `json:"last_check,omitempty"`
-	LastLatencyMS        *int64     `json:"last_latency_ms,omitempty"`
-	LastError            string     `json:"last_error,omitempty"`
-	PersistenceError     string     `json:"persistence_error,omitempty"`
-	IncidentID           *int64     `json:"incident_id,omitempty"`
+	ID                   int64               `json:"id"`
+	Name                 string              `json:"name"`
+	Group                string              `json:"group"`
+	Groups               []database.GroupRef `json:"groups,omitempty"`
+	Type                 string              `json:"type"`
+	Target               string              `json:"target"`
+	State                string              `json:"state"`
+	ConsecutiveFailures  int                 `json:"consecutive_failures"`
+	ConsecutiveSuccesses int                 `json:"consecutive_successes"`
+	FailureThreshold     int                 `json:"failure_threshold"`
+	RecoveryThreshold    int                 `json:"recovery_threshold"`
+	IntervalSeconds      int                 `json:"interval_seconds"`
+	TimeoutSeconds       int                 `json:"timeout_seconds"`
+	LastCheck            *time.Time          `json:"last_check,omitempty"`
+	LastLatencyMS        *int64              `json:"last_latency_ms,omitempty"`
+	LastError            string              `json:"last_error,omitempty"`
+	PersistenceError     string              `json:"persistence_error,omitempty"`
+	IncidentID           *int64              `json:"incident_id,omitempty"`
 }
 
 type runtime struct {
@@ -110,7 +112,7 @@ func (e *Engine) newRuntime(ctx context.Context, m database.Monitor) (*runtime, 
 		return nil, fmt.Errorf("monitor %q: invalid monitoring parameters", m.Name)
 	}
 	r := &runtime{monitor: m, checker: check, status: Status{
-		ID: m.ID, Name: m.Name, Group: m.GroupName, Type: m.Type, Target: targetLabel(m), State: Unknown,
+		ID: m.ID, Name: m.Name, Group: m.GroupName, Groups: m.Groups, Type: m.Type, Target: targetLabel(m), State: Unknown,
 		IntervalSeconds: m.IntervalSeconds, TimeoutSeconds: m.TimeoutSeconds, FailureThreshold: m.FailureThreshold, RecoveryThreshold: m.RecoveryThreshold,
 	}}
 	i, err := e.store.OpenIncident(ctx, m.ID)
@@ -195,7 +197,7 @@ func (e *Engine) Reconcile(ctx context.Context, monitors []database.Monitor) err
 	retained := make([]*runtime, 0, len(monitors))
 	for _, r := range e.runtimes {
 		m, exists := wanted[r.monitor.ID]
-		if exists && m == r.monitor {
+		if exists && reflect.DeepEqual(m, r.monitor) {
 			retained = append(retained, r)
 			delete(wanted, r.monitor.ID)
 		} else {

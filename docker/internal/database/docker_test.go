@@ -238,3 +238,71 @@ func TestDockerImportOnlyProfiles(t *testing.T) {
 		t.Fatalf("sequence %d %v, last deleted %d", newID, err, dead)
 	}
 }
+
+func TestDockerV7MultiGroupMigration(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "profiles.db")
+	old, err := sql.Open("sqlite3", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = old.Exec(dockerProfilesSQL); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = old.Exec("INSERT INTO monitor_groups(name) VALUES('Production'); INSERT INTO monitors(name,group_name,host,port) VALUES('Router','Production','127.0.0.1',6446)"); err != nil {
+		t.Fatal(err)
+	}
+	if err = old.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s, err := OpenDocker(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	monitors, err := s.ListEnabled(ctx)
+	if err != nil || len(monitors) != 1 || len(monitors[0].Groups) != 1 || monitors[0].Groups[0].Name != "Production" {
+		t.Fatalf("migration: %+v %v", monitors, err)
+	}
+	parent := monitors[0].Groups[0].ID
+	if err = s.CreateChildGroup(ctx, "DB", &parent); err != nil {
+		t.Fatal(err)
+	}
+	groups, err := s.ListGroups(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var child int64
+	for _, g := range groups {
+		if g.ParentID != nil {
+			child = g.ID
+		}
+	}
+	m := monitors[0]
+	m.GroupIDs = []int64{parent, child}
+	if err = s.UpdateMonitor(ctx, m.ID, m); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.StartIncident(ctx, m.ID, time.Now(), "failed"); err != nil {
+		t.Fatal(err)
+	}
+	page, err := s.ListEvents(ctx, EventFilter{View: "active", Group: "Production", Limit: 50})
+	if err != nil || page.Total != 1 || len(page.Rows[0].Groups) != 2 {
+		t.Fatalf("docker event: %+v %v", page, err)
+	}
+	if err = s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s, err = OpenDocker(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	monitors, err = s.ListEnabled(ctx)
+	if err != nil || len(monitors) != 1 || len(monitors[0].Groups) != 2 {
+		t.Fatalf("restart: %+v %v", monitors, err)
+	}
+	page, err = s.ListEvents(ctx, EventFilter{View: "active", Limit: 50})
+	if err != nil || page.Total != 0 {
+		t.Fatalf("runtime persisted: %+v %v", page, err)
+	}
+}

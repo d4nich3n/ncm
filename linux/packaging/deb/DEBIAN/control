@@ -1,5 +1,5 @@
 Package: ncm
-Version: 0.10.3-1
+Version: 0.11.0-1
 Section: admin
 Priority: optional
 Architecture: amd64
@@ -9,5 +9,5 @@ Description: NCM - NOC Connectivity Monitor
  Agentless connectivity monitoring with SQLite, HTTPS authentication,
  incident history, sound alerts, configurable retention and systemd support.
  Includes an interactive setup, optional service activation, and safe
- importer for existing schema 7 installations.
+ importer for existing schema 7/8 installations.
 Installed-Size: 12204

@@ -4,14 +4,20 @@
  if(!$("alert-enable"))return;
  const queue=new window.NCMAlertQueue(30000),audio=new Audio(),enable=$("alert-enable"),mute=$("alert-mute"),test=$("alert-test"),select=$("alert-test-select");
  let enabled=false,muted=false,playing=null,playToken=0,playTimer=null,syncBusy=false,lastSync=0,epoch=0,releaseLock=null,lockPending=false;
- let volume=50;
+ let volume=50,wanted=true,blocked=false;
+ try{wanted=localStorage.getItem("ncm.sound.enabled")!=="false";}catch(_){}
+ function prefer(value){wanted=value;try{localStorage.setItem("ncm.sound.enabled",String(value));}catch(_){}}
+ function activateOnGesture(event){if(event?.target===enable||event?.target===test)return;if(wanted&&blocked&&!lockPending){blocked=false;queue.last.clear();pump();void sync();status();}}
+ 
  try{const stored=localStorage.getItem("ncm.sound.volume");if(stored!==null&&Number.isFinite(Number(stored)))volume=Math.max(0,Math.min(100,Number(stored)));}catch(_){}
  function setVolume(v){volume=Number(v);audio.volume=volume/100;$("alert-volume").value=String(volume);$("alert-volume-value").textContent=volume+"%";try{localStorage.setItem("ncm.sound.volume",String(volume));}catch(_){}}
  setVolume(volume);
  function state(message,tone=""){const n=$("alert-state");n.textContent=message;n.dataset.state=tone;}
- function controls(){enable.textContent=enabled?"Disable sound":"Enable & test";mute.disabled=!enabled;mute.textContent=muted?"Unmute":"Mute";}
+ function controls(){enable.textContent=wanted?"Disable sound":"Enable sound";mute.disabled=!enabled;mute.textContent=muted?"Unmute":"Mute";}
  function status(){
   controls();
+  if(wanted&&blocked){state("Sound enabled · click dashboard to allow browser audio","error");return;}
+  if(!enabled&&wanted){state("Sound enabled · waiting for audio access","muted");return;}
   if(!enabled){state(playing?"Playing test sound · alerts disabled":"Disabled · Enable audio to receive DOWN alerts");return;}
   if(muted){state("Muted · "+queue.count+" eligible incident(s)","muted");return;}
   if(!lastSync||Date.now()-lastSync>15000){state("Waiting for server alert state","error");return;}
@@ -38,14 +44,14 @@
   try{await audio.play();if(playToken!==token)return false;status();return true;}
   catch(e){
    if(playToken!==token)return false;stop();
-   if(e.name==="NotAllowedError"){disable();state("Browser blocked audio. Click Enable sound again.","error");}
+   if(e.name==="NotAllowedError"){blocked=true;queue.last.clear();status();}
    else{state("Sound playback failed: "+e.message,"error");}
    return false;
   }
  }
  function soundURL(id,updated=0){return id>0?"/api/sounds/"+id+"/audio?v="+updated:"/assets/default.wav";}
  function pump(){
-  if(!enabled||muted||playing||!lastSync)return;
+  if(!enabled||blocked||muted||playing||!lastSync)return;
   const now=Date.now();if(now-lastSync>15000){queue.clear();lastSync=0;stop();state("Alert state stale · waiting for server","error");return;}
   const row=queue.next(now);if(!row)return;
   queue.mark(row,now);void play(soundURL(row.sound_id,row.sound_updated_at_ms),row);
@@ -86,25 +92,32 @@
   lockPending=true;enable.disabled=true;
   navigator.locks.request("ncm-sound-alerts",{ifAvailable:true},async lock=>{
    lockPending=false;enable.disabled=false;
-   if(!lock){disable();state("Audio alerts already enabled in another dashboard tab","muted");return;}
+   if(!lock){disable();state("Audio alerts enabled in another dashboard tab","muted");return;}
+   if(!wanted)return;
    startAlerts();
    await new Promise(resolve=>{releaseLock=resolve;});
   }).catch(()=>{lockPending=false;enable.disabled=false;startAlerts();});
  }
  enable.addEventListener("click",()=>{
-  if(enabled){disable();status();return;}if(lockPending)return;
+  if(wanted){prefer(false);blocked=false;disable();status();return;}if(lockPending)return;
+  prefer(true);blocked=false;
   // First user gesture plays a short built-in test and unlocks audio.
   // Server alerts begin only after the successful gesture and lock acquisition.
   enable.disabled=true;state("Enabling audio…");
-  play(soundURL(0)).then(ok=>{enable.disabled=false;if(ok)acquire();});
+  acquire();
  });
  mute.addEventListener("click",()=>{if(!enabled)return;muted=!muted;if(muted){stop();}else{queue.last.clear();void sync();pump();}status();});
  test.addEventListener("click",()=>{if(playing?.row){state("An incident alert is playing; try after it finishes.","muted");return;}
-  const option=select.options[select.selectedIndex];void play(soundURL(Number(option?.value||0),Number(option?.dataset.updated||0)));});
+  const option=select.options[select.selectedIndex];if(wanted){blocked=false;queue.last.clear();}void play(soundURL(Number(option?.value||0),Number(option?.dataset.updated||0)));});
  $("alert-volume").addEventListener("input",e=>setVolume(e.target.value));
- setInterval(()=>void sync(),5000);
+ setInterval(()=>{if(wanted&&!enabled&&!lockPending)acquire();else void sync();},5000);
  setInterval(()=>{if(enabled&&lastSync&&Date.now()-lastSync>15000){queue.clear();lastSync=0;if(playing?.row)stop();state("Alert state stale · waiting for server","error");}pump();},500);
  window.addEventListener("pagehide",disable);
  document.addEventListener("visibilitychange",()=>{if(!document.hidden&&enabled)void sync();});
- controls();void loadSounds();
+ controls();void loadSounds();if(wanted)acquire();else status();
+ // Autoplay is gated by the browser. Retry the actual pending alert directly
+ // inside a trusted gesture, never manufacture a gesture or silently claim sound.
+ document.addEventListener("pointerdown",activateOnGesture);
+ document.addEventListener("keydown",activateOnGesture);
+ 
 })();

@@ -1,9 +1,9 @@
-# NCM Windows x64 source v0.10.3
+# NCM Windows x64 source v0.11.0
 
 This archive contains the Windows-target application source and
 PowerShell/CMD installer scripts, example JSON, documentation and
 dependency license notices in packaging/. The distribution installer
-without application source is `NCM_Windows_Installer_x64_v0.10.3.zip`.
+without application source is `NCM_Windows_Installer_x64_v0.11.0.zip`.
 No compiled executable, real database, TLS private key or user
 configuration from a running deployment is included.
 

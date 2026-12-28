@@ -64,3 +64,8 @@
 @media(max-width:430px){ .editor-grid { grid-template-columns:1fr; }.editor-field.wide { grid-column:auto; } }
 
 .manage-table .m-actions{min-width:245px}.manage-table.groups-table .m-actions{min-width:150px}
+
+.group-checklist{display:grid;gap:.45rem;max-height:160px;overflow:auto;border:1px solid var(--border,#64748b);padding:.6rem;border-radius:6px}
+.group-checklist label{display:flex;align-items:center;gap:.5rem;font-size:.9rem;cursor:pointer}
+.group-checklist input[type=checkbox]{width:auto!important;margin:0;flex:none}
+.group-checklist .child-group{padding-left:1.25rem}

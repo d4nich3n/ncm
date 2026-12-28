@@ -24,7 +24,7 @@ cd ncm
 git init -b main
 git add .
 git status
-git commit -m "Initial NCM release v0.10.3"
+git commit -m "Initial NCM release v0.11.0"
 git remote add origin https://github.com/YOUR_USERNAME/ncm.git
 git push -u origin main
 ```
@@ -42,8 +42,8 @@ If you already have a repository, inspect its existing branches before uploading
 After the first push and review, label a stable source revision with a tag:
 
 ```bash
-git tag -a v0.10.3 -m "NCM v0.10.3"
-git push origin v0.10.3
+git tag -a v0.11.0 -m "NCM v0.11.0"
+git push origin v0.11.0
 ```
 
 On the repository's **Releases** page, choose this tag, add installation notes,

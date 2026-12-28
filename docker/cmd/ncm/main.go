@@ -29,7 +29,7 @@ func main() {
 	createAdmin := flag.String("create-admin", "", "create the first admin interactively and exit")
 	resetAdmin := flag.String("reset-admin-password", "", "reset an enabled admin password interactively and exit")
 	dockerMode := flag.Bool("docker", false, "use durable profiles with memory-only runtime")
-	importProfiles := flag.String("import-profiles", "", "import profiles only from a schema-7 SQLite backup (Docker mode)")
+	importProfiles := flag.String("import-profiles", "", "import profiles only from a schema-7/8 SQLite backup (Docker mode)")
 	checkReady := flag.Bool("check-ready", false, "validate login, TLS and monitor settings without starting engine")
 	flag.Parse()
 	ops := 0

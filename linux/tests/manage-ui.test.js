@@ -17,6 +17,7 @@ class NodeMock{
   reportValidity(){return true;}
   showModal(){this.open=true;}
   close(){this.open=false;}
+  querySelectorAll(selector){const found=[];function walk(n){if(selector==="input:checked"&&n.tagName==="INPUT"&&n.checked)found.push(n);n.children.forEach(walk);}walk(this);return found;}
   querySelector(selector){if(selector==="table")return this.table??=(new NodeMock("table"));return null;}
 }
 const ids={};
@@ -34,7 +35,7 @@ async function fetch(url,init){
   else{
     assert.equal(init.headers["X-NCM-Management"],"1");
     const body=JSON.parse(init.body);writes.push({url,method:init.method,body});
-    if(url==="/api/admin/monitors"&&init.method==="POST")monitors.push({...body,id:nextID++});
+    if(url==="/api/admin/monitors"&&init.method==="POST")monitors.push({...body,id:nextID++,groups:groups.filter(g=>body.group_ids.includes(g.id)),group_name:groups.find(g=>g.id===body.group_ids[0]).name});
     else if(url.endsWith("/enabled")){const id=Number(url.split("/")[4]);monitors.find(m=>m.id===id).enabled=body.enabled;}
     else if(url.endsWith("/permanent")&&init.method==="DELETE"){const id=Number(url.split("/")[4]);monitors.splice(monitors.findIndex(m=>m.id===id),1);}
     else if(init.method==="DELETE"){const id=Number(url.split("/")[4]);const m=monitors.find(m=>m.id===id);m.enabled=false;m.archived_at_ms=123;}
@@ -61,7 +62,7 @@ function click(label){
   controls.find(c=>c.dataset.optionKey==="expected").value="PONG";
   ids["monitor-form"].fire("submit");await settle();
   assert.equal(monitors.length,1);assert.equal(ids["monitor-editor"].open,false);
-  assert.equal(writes[0].body.sound_name,"sound-test");assert.equal(JSON.parse(writes[0].body.options_json).payload,"PING");assert.equal(rows().length,1);
+  assert.deepEqual(writes[0].body.group_ids,[1]);assert.equal(writes[0].body.sound_name,"sound-test");assert.equal(JSON.parse(writes[0].body.options_json).payload,"PING");assert.equal(rows().length,1);
   click("Disable");ids["confirm-action"].fire("click");await settle();
   assert.equal(monitors[0].enabled,false);assert.equal(ids["disabled-count"].textContent,"1");
   click("Archive");ids["confirm-action"].fire("click");await settle();

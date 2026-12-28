@@ -93,7 +93,7 @@ func TestMigrateStep02(t *testing.T) {
 		t.Fatalf("%v %v", i, err)
 	}
 	var version int
-	if err := s.db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil || version != 7 {
+	if err := s.db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil || version != 8 {
 		t.Fatalf("version %d: %v", version, err)
 	}
 }

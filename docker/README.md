@@ -1,5 +1,17 @@
 # NOC Connectivity Monitor — STEP 07
-**v0.10.3-docker.1 | Go 1.22+ | Ubuntu Server | SQLite schema v7**
+**v0.11.0-docker.1 | Go 1.22+ | Ubuntu Server | SQLite schema v8**
+
+## v0.11.0 — Multi-group dan sound default enable
+
+- Satu monitor dapat memilih 1–100 group. Parent group mencakup child langsung; hanya dua tingkat.
+- Group dipilih lewat checkbox pada **Configuration → Monitors → Add/Edit**.
+- Pada **Configuration → Groups → Add group**, pilih parent (opsional). Group existing dapat di-rename; parent assignment tidak dapat dipindah guna menjaga hierarki. Buat group baru dan pindahkan monitor bila perlu.
+- Nama child boleh sama di parent berbeda; path lengkap tampil pada dashboard dan histori. Path maksimal 100 karakter, pemisah ` / ` dicadangkan.
+- Parent/child count dan dashboard menghitung setiap monitor satu kali. Group yang masih dipakai (termasuk monitor archive) atau memiliki child tidak dapat dihapus.
+- SQLite v7 → v8: membership lama dimigrasikan otomatis, ID, sound, account, config, dan riwayat native tetap utuh. Histori sebelum upgrade menampilkan group tunggal lama; kejadian baru mencatat seluruh membership saat event dibuat.
+- Sound alert default ON, khusus DOWN dan belum di-ACK. Pilihan Disable/Enable disimpan pada browser; Mute tetap sementara. Jika browser menolak autoplay, klik dashboard saat ada alert yang menunggu untuk memberi izin; kontrol Test tersedia. Jika kebijakan browser tetap memblokir, izinkan audio pada pengaturan situs. Jangan mengandalkan sound sebagai satu-satunya mekanisme alert.
+- Browser mendukung Web Locks: satu tab aktif untuk alert; jika tab tersebut ditutup, tab lain dapat memperoleh lock pada pemeriksaan berikutnya.
+- Sebelum upgrade: stop service/container, backup lengkap konfigurasi dan database (termasuk sidecar jika ada), verifikasi backup. Schema v8 tidak kompatibel dengan binary v0.10.3; rollback memerlukan binary lama **dan** backup database pra-upgrade. Jangan downgrade database in-place.
 
 Docker deployment and role-based session policy: see `packaging/README_DOCKER.md`.
 The original Step 07 maintenance notes below describe the base release.
@@ -18,7 +30,7 @@ The original Step 07 maintenance notes below describe the base release.
   regardless of age. Flapping continues to use its 10-minute rolling window.
 - Fixed column widths for Incident History, Active Incidents, Transient
   Failures and Flapping. Header sorting and sticky header remain.
-- The SQLite migration to schema v7 preserves data before retention is applied.
+- The SQLite migration to schema v8 preserves data before retention is applied.
   No live database or TLS files are included.
 
 ### Retention configuration
@@ -83,7 +95,7 @@ mv bin/ncm.new bin/ncm
 sqlite3 data/ncm.db "PRAGMA user_version; PRAGMA integrity_check; PRAGMA foreign_key_check;"
 ```
 
-Expected: schema 7, ok, no foreign-key violations. Verify any required older
+Expected after v0.11.0: schema 8, ok, no foreign-key violations. Verify any required older
 audit records are backed up. Start normal operation only then:
 
 ```bash
@@ -94,7 +106,7 @@ Normal startup applies the configured retention and logs deleted counts.
 Hard refresh the browser. Roll back only with the **matching saved schema
 6 database, config and binary**, after stopping v0.10.2. Restoring that
 backup replaces any writes made after it; keep a separate v7 DB backup first.
-Do not start v0.10.1 with a schema 7 database.
+Do not start older NCM binaries with a schema 8 database.
 
 See docs/STEP07_V0102.md for tests and behavior.
 

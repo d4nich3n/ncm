@@ -35,7 +35,7 @@ func TestMigrateV4AndEvents(t *testing.T) {
 	}
 	defer s.Close()
 	var ver int
-	if err = s.db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&ver); err != nil || ver != 7 {
+	if err = s.db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&ver); err != nil || ver != 8 {
 		t.Fatalf("version %v %v", ver, err)
 	}
 	u, err := s.UserByName(ctx, "admin")

@@ -1,11 +1,11 @@
-# NCM STEP 09 — Ubuntu installer v0.10.3
+# NCM STEP 09 — Ubuntu installer v0.11.0
 
-Package: ncm 0.10.3-1, Linux amd64 (x86_64).
+Package: ncm 0.11.0-1, Linux amd64 (x86_64).
 The application is a compiled, statically linked Go executable. No Go compiler
 is needed on the target host. SQLite is embedded. External ping and dig
 commands and the migration helper dependencies are installed by apt.
 
-## 0. Session policy v0.10.3
+## 0. Session policy v0.11.0
 
 | Role | Idle timeout | Maximum session duration |
 |---|---|---|
@@ -23,10 +23,10 @@ disable or delete user still revoke the appropriate sessions.
 
 Native SQLite sessions, monitor profiles, sounds, incident history, audit
 logs, config and TLS persist normally. History retention remains as configured.
-No database schema migration or additional configuration field is needed.
+The database migrates automatically to schema 8. No additional configuration field is needed.
 Do not confuse this native package with the memory-only Docker runtime.
 
-### Upgrade an existing DEB installation (v0.10.2 -> v0.10.3)
+### Upgrade an existing DEB installation (v0.10.2 -> v0.11.0)
 
 Schedule a short monitoring interruption. From the new extracted installer
 directory, stop NCM, make a protected backup, install the new DEB, then
@@ -39,14 +39,14 @@ If config specifies an external database or TLS path, back those up too.
     sudo cp -a /etc/ncm "$BACKUP/config"
     sudo cp -a /var/lib/ncm "$BACKUP/data"
     sha256sum -c SHA256SUMS.txt
-    sudo apt install ./ncm_0.10.3-1_amd64.deb
+    sudo apt install ./ncm_0.11.0-1_amd64.deb
     sudo -u ncm /opt/ncm/ncm -config /etc/ncm/config.json -check-ready
     sudo systemctl start ncm
     sudo systemctl status ncm --no-pager
 
 Select No at the package's activation prompt if validating before restart
 (default). No re-import or new admin is required. If the existing service
-was enabled at boot, the existing enablement remains. Verify schema 7,
+was enabled at boot, the existing enablement remains. Verify schema 8,
 integrity and foreign keys, HTTPS, monitors and the new session policy.
 Sign out and sign in as Operator to obtain the unlimited session.
 
@@ -59,13 +59,13 @@ section 2A if migrating to the DEB service for the first time.
 Verify architecture with `dpkg --print-architecture` (amd64).
 Copy the .deb to the Ubuntu host and install from its directory:
 
-    sudo apt install ./ncm_0.10.3-1_amd64.deb
+    sudo apt install ./ncm_0.11.0-1_amd64.deb
 
 Installation creates/uses dedicated non-root service user ncm, sets up
 directories, installs the systemd unit and writes a default config only if
 no config exists. The installer asks whether to enable and start NCM.
 Select No (default) on a fresh installation or migration. Noninteractive
-installation selects No. Select Yes only when schema 7, config and an
+installation selects No. Select Yes only when schema 7 or 8, config and an
 enabled admin are already present and the previous process is stopped.
 If activation is not possible, installation completes and directs you
 to setup; choosing Yes never creates an empty database or admin.
@@ -91,7 +91,7 @@ actual service if migrating. Then:
 
 The wizard offers Yes/No to import an existing database (with a source
 directory), or initialize a fresh one and create the first admin if needed.
-It validates schema 7 and configuration, displays retention settings, and
+It validates schema 7/8 and configuration, displays retention settings, and
 asks **Enable and start NCM service now? [y/N]**. No leaves service state
 unchanged. Yes validates prerequisites and starts/enables systemd.
 Normal startup performs retention cleanup; review the retention beforehand.
@@ -167,7 +167,7 @@ Verify IP and port not in use by the old instance; then:
     sudo systemctl status ncm --no-pager
     sudo journalctl -u ncm -n 50 --no-pager
 
-Open the original HTTPS address after importing. Check version v0.10.3,
+Open the original HTTPS address after importing. Check version v0.11.0,
 monitors, sound, incident history, retention and logins. NCM restarts after
 failure, is enabled at boot, and stops on SIGTERM. Browser sound alerts
 still require an open authorized browser and sound enabled there.
@@ -204,7 +204,7 @@ switching back. Never run both copies simultaneously on the same port.
 
 ## 5. Acceptance status
 
-The package contains the v0.10.3 application, the import helper and
+The package contains the v0.11.0 application, the import helper and
 systemd unit. Source migration, importer, package extraction and compiled
 binary checks are performed in a temporary workspace. Full apt installation,
 the target host's systemd startup and actual UI remain to be validated on

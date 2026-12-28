@@ -3,6 +3,7 @@ package database
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -15,36 +16,41 @@ func (s *Store) RecordTransient(ctx context.Context, m Monitor, started, recover
 	if failures < 1 || failures >= m.FailureThreshold {
 		return fmt.Errorf("%w: transient failure count", ErrInvalid)
 	}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO transient_failures(monitor_id,started_at_ms,recovered_at_ms,failures,reason,monitor_name,monitor_group,monitor_type,monitor_host,monitor_port)
-        VALUES(?,?,MAX(?,?),?,?,?,?,?,?,?) ON CONFLICT(monitor_id,started_at_ms) DO NOTHING`,
-		m.ID, started.UnixMilli(), started.UnixMilli(), recovered.UnixMilli(), failures, reason, m.Name, m.GroupName, m.Type, m.Host, m.Port)
+	_, err := s.db.ExecContext(ctx, `INSERT INTO transient_failures(monitor_id,started_at_ms,recovered_at_ms,failures,reason,monitor_name,monitor_group,monitor_type,monitor_host,monitor_port,monitor_groups_json)
+        VALUES(?,?,MAX(?,?),?,?,?,?,?,?,?,?) ON CONFLICT(monitor_id,started_at_ms) DO NOTHING`,
+		m.ID, started.UnixMilli(), started.UnixMilli(), recovered.UnixMilli(), failures, reason, m.Name, m.GroupName, m.Type, m.Host, m.Port, groupSnapshotJSON(m))
 	return err
 }
 
 type Event struct {
-	ID            int64  `json:"id"`
-	Kind          string `json:"kind"`
-	MonitorID     int64  `json:"monitor_id"`
-	Name          string `json:"name"`
-	Group         string `json:"group"`
-	Type          string `json:"type"`
-	Host          string `json:"host"`
-	Port          int    `json:"port"`
-	Started       int64  `json:"started_at_ms"`
-	Recovered     *int64 `json:"recovered_at_ms"`
-	Closed        *int64 `json:"closed_at_ms"`
-	ClosureReason string `json:"closure_reason"`
-	Reason        string `json:"reason"`
-	Acknowledged  *int64 `json:"acknowledged_at_ms"`
-	Actor         string `json:"acknowledged_by"`
-	Failures      int    `json:"failures"`
+	ID            int64      `json:"id"`
+	Kind          string     `json:"kind"`
+	MonitorID     int64      `json:"monitor_id"`
+	Name          string     `json:"name"`
+	Group         string     `json:"group"`
+	Groups        []GroupRef `json:"groups,omitempty"`
+	Type          string     `json:"type"`
+	Host          string     `json:"host"`
+	Port          int        `json:"port"`
+	Started       int64      `json:"started_at_ms"`
+	Recovered     *int64     `json:"recovered_at_ms"`
+	Closed        *int64     `json:"closed_at_ms"`
+	ClosureReason string     `json:"closure_reason"`
+	Reason        string     `json:"reason"`
+	Acknowledged  *int64     `json:"acknowledged_at_ms"`
+	Actor         string     `json:"acknowledged_by"`
+	Failures      int        `json:"failures"`
 }
 
-const eventColumns = "id,kind,monitor_id,monitor_name,monitor_group,monitor_type,monitor_host,monitor_port,started_at_ms,recovered_at_ms,closed_at_ms,closure_reason,reason,acknowledged_at_ms,acknowledged_by,failures"
+const eventColumns = "id,kind,monitor_id,monitor_name,monitor_group,monitor_type,monitor_host,monitor_port,started_at_ms,recovered_at_ms,closed_at_ms,closure_reason,reason,acknowledged_at_ms,acknowledged_by,failures,monitor_groups_json"
 
 func scanEvent(r scanner) (Event, error) {
 	var e Event
-	err := r.Scan(&e.ID, &e.Kind, &e.MonitorID, &e.Name, &e.Group, &e.Type, &e.Host, &e.Port, &e.Started, &e.Recovered, &e.Closed, &e.ClosureReason, &e.Reason, &e.Acknowledged, &e.Actor, &e.Failures)
+	var groupData string
+	err := r.Scan(&e.ID, &e.Kind, &e.MonitorID, &e.Name, &e.Group, &e.Type, &e.Host, &e.Port, &e.Started, &e.Recovered, &e.Closed, &e.ClosureReason, &e.Reason, &e.Acknowledged, &e.Actor, &e.Failures, &groupData)
+	if err == nil {
+		err = json.Unmarshal([]byte(groupData), &e.Groups)
+	}
 	return e, err
 }
 
@@ -74,8 +80,8 @@ func eventWhere(f EventFilter) (string, []any, error) {
 		return "", nil, fmt.Errorf("%w: invalid event view", ErrInvalid)
 	}
 	if f.Group != "" {
-		w = append(w, "monitor_group=?")
-		a = append(a, f.Group)
+		w = append(w, "(monitor_group=? OR EXISTS(SELECT 1 FROM json_each(monitor_groups_json) WHERE json_extract(value,'$.name')=? OR json_extract(value,'$.parent_name')=?))")
+		a = append(a, f.Group, f.Group, f.Group)
 	}
 	if f.Type != "" {
 		w = append(w, "monitor_type=?")
@@ -285,23 +291,24 @@ const FlapWindow = 10 * time.Minute
 const FlapThreshold = 3
 
 type FlappingMonitor struct {
-	MonitorID    int64  `json:"monitor_id"`
-	Name         string `json:"name"`
-	Group        string `json:"group"`
-	Type         string `json:"type"`
-	Host         string `json:"host"`
-	Port         int    `json:"port"`
-	Episodes     int    `json:"episodes"`
-	Transients   int    `json:"transients"`
-	Incidents    int    `json:"incidents"`
-	LastRecovery int64  `json:"last_recovery_ms"`
+	MonitorID    int64      `json:"monitor_id"`
+	Name         string     `json:"name"`
+	Group        string     `json:"group"`
+	Groups       []GroupRef `json:"groups,omitempty"`
+	Type         string     `json:"type"`
+	Host         string     `json:"host"`
+	Port         int        `json:"port"`
+	Episodes     int        `json:"episodes"`
+	Transients   int        `json:"transients"`
+	Incidents    int        `json:"incidents"`
+	LastRecovery int64      `json:"last_recovery_ms"`
 }
 
 // Flapping is a rolling indicator, based on completed episodes, excluding administrative closures.
 // Only the current enabled endpoint is matched (host/type/port).
 func (s *Store) Flapping(ctx context.Context, now time.Time) ([]FlappingMonitor, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT m.id,m.name,m.group_name,m.type,m.host,m.port,COUNT(*),
-        SUM(e.kind='transient'),SUM(e.kind='incident'),MAX(e.recovered_at_ms)
+        SUM(e.kind='transient'),SUM(e.kind='incident'),MAX(e.recovered_at_ms),`+strings.ReplaceAll(groupJSON, "monitors.id", "m.id")+`
         FROM connectivity_events e JOIN monitors m ON m.id=e.monitor_id
         AND m.host=e.monitor_host AND m.port=e.monitor_port AND m.type=e.monitor_type
         WHERE m.enabled=1 AND m.archived_at_ms IS NULL AND e.closed_at_ms IS NULL
@@ -315,7 +322,11 @@ func (s *Store) Flapping(ctx context.Context, now time.Time) ([]FlappingMonitor,
 	out := []FlappingMonitor{}
 	for rows.Next() {
 		var f FlappingMonitor
-		if err = rows.Scan(&f.MonitorID, &f.Name, &f.Group, &f.Type, &f.Host, &f.Port, &f.Episodes, &f.Transients, &f.Incidents, &f.LastRecovery); err != nil {
+		var groupData string
+		if err = rows.Scan(&f.MonitorID, &f.Name, &f.Group, &f.Type, &f.Host, &f.Port, &f.Episodes, &f.Transients, &f.Incidents, &f.LastRecovery, &groupData); err != nil {
+			return nil, err
+		}
+		if err = json.Unmarshal([]byte(groupData), &f.Groups); err != nil {
 			return nil, err
 		}
 		out = append(out, f)

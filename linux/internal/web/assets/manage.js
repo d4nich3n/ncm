@@ -27,6 +27,9 @@
     for(const [value,label] of values){const option=e("option","",label);option.value=String(value);select.append(option);}
     select.value=String(initial);
   }
+  function groupRefs(m){return m.groups?.length?m.groups:[{name:m.group_name||"Default"}];}
+  function groupLabel(m){return groupRefs(m).map(g=>g.name).join(" · ");}
+  function groupMatch(m,name){return groupRefs(m).some(g=>g.name===name||g.parent_name===name);}
   function statusOf(m){return m.archived_at_ms!=null?"archived":m.enabled?"enabled":"disabled";}
   function addr(m){return m.port?((m.host.includes(":")?"["+m.host+"]":m.host)+":"+m.port):m.host;}
   function action(label,fn,cls="secondary",disabled=false){
@@ -75,10 +78,10 @@
     }else{
       records=state.monitors.filter(m=>{
         const s=statusOf(m);
-        if(group&&m.group_name!==group)return false;
+        if(group&&!groupMatch(m,group))return false;
         if(status==="current"&&s==="archived")return false;
         if(status!=="current"&&status!=="all"&&s!==status)return false;
-        return !q||[m.name,m.host,m.group_name,model.types[m.type],m.port].some(v=>String(v??"").toLowerCase().includes(q));
+        return !q||[m.name,m.host,groupLabel(m),model.types[m.type],m.port].some(v=>String(v??"").toLowerCase().includes(q));
       });
       counts(records);
       records=sorting.rows(records,state.sort,{name:m=>m.name,type:m=>model.types[m.type]||m.type,target:addr,status:statusOf,schedule:m=>m.interval_seconds});
@@ -98,7 +101,7 @@
   }
   function monitorRow(m){
     const s=statusOf(m),row=e("tr",s==="archived"?"row-archived":"");
-    const name=e("div");name.append(e("div","monitor-name",m.name),e("span","monitor-group",m.group_name),e("span","monitor-group","Sound: "+(state.sounds.find(s=>s.key===m.sound_name)?.name||m.sound_name||"Default")));
+    const name=e("div");name.append(e("div","monitor-name",m.name),e("span","monitor-group",groupLabel(m)),e("span","monitor-group","Sound: "+(state.sounds.find(s=>s.key===m.sound_name)?.name||m.sound_name||"Default")));
     cell(row,name,"m-name");cell(row,e("span","type-tag",model.types[m.type]||m.type));
     cell(row,e("span","target",addr(m)),"m-target");
     const label=e("span","config-pill config-"+s,s[0].toUpperCase()+s.slice(1));
@@ -128,10 +131,10 @@
     cell(row,e("div","monitor-name",g.name),"group-name");
     cell(row,g.enabled_count);cell(row,g.disabled_count);cell(row,g.archived_count);
     const actions=e("div","row-actions");
-    const reserved=g.name==="Default";
+    const reserved=g.name==="Default",hasChildren=state.groups.some(c=>c.parent_id===g.id);
     actions.append(action("Rename",()=>openGroup(g),"secondary",reserved));
-    const remove=action("Delete",()=>confirm("Delete group","Delete empty group "+g.name+"?",()=>api("/api/admin/groups/"+g.id,"DELETE"),"Group deleted.","danger"),"danger",reserved||total>0);
-    if(reserved||total>0)remove.title=reserved?"Default group is reserved":"Move or restore/reassign all monitors before deleting";
+    const remove=action("Delete",()=>confirm("Delete group","Delete empty group "+g.name+"?",()=>api("/api/admin/groups/"+g.id,"DELETE"),"Group deleted.","danger"),"danger",reserved||total>0||hasChildren);
+    if(reserved||total>0||hasChildren)remove.title=reserved?"Default group is reserved":"Remove child groups and reassign monitors before deleting";
     actions.append(remove);cell(row,actions,"m-actions");
     return row;
   }
@@ -180,7 +183,13 @@
     text("monitor-editor-title",m?"Edit monitor":"Add monitor");
     $("monitor-form").reset();
     $("m-name").value=m?.name||"";
-    fillOptions($("m-group"),state.groups.map(g=>[g.name,g.name]),m?.group_name||"Default");
+    const assigned=new Set(groupRefs(m||{group_name:"Default"}).map(g=>g.name));
+    const groupBox=$("m-group");groupBox.replaceChildren();
+    for(const g of state.groups){
+      const label=e("label",g.parent_id?"child-group":"");
+      const check=e("input");check.type="checkbox";check.value=String(g.id);check.checked=assigned.has(g.name);
+      label.append(check,e("span","",g.name));groupBox.append(label);
+    }
     fillOptions($("m-type"),Object.entries(model.types),m?.type||"tcp");
     $("m-host").value=m?.host||"";
     $("m-port").value=m?.port||"";
@@ -200,14 +209,18 @@
     const type=$("m-type").value,values={};
     for(const [key,control] of state.fields)values[key]=control.type==="checkbox"?control.checked:control.value;
     const opts=model.serialize(type,state.baseOptions,values);
-    return {name:$("m-name").value.trim(),group_name:$("m-group").value,type,
+    const selected=[...$("m-group").querySelectorAll("input:checked")].map(x=>Number(x.value));
+    if(!selected.length)throw new Error("Select at least one group.");
+    return {name:$("m-name").value.trim(),group_ids:selected,type,
       host:$("m-host").value.trim(),port:model.noPort(type)?0:Number($("m-port").value),
       interval_seconds:Number($("m-interval").value),timeout_seconds:Number($("m-timeout").value),
       failure_threshold:Number($("m-failure").value),recovery_threshold:Number($("m-recovery").value),
       enabled:$("m-enabled").checked,sound_name:$("m-sound").value||"default",options_json:JSON.stringify(opts)};
   }
   function openGroup(g=null){
-    state.groupEditor=g;text("group-editor-title",g?"Rename group":"Add group");$("g-name").value=g?.name||"";
+    state.groupEditor=g;text("group-editor-title",g?"Rename group":"Add group");$("g-name").value=g?.label||g?.name||"";
+    fillOptions($("g-parent"),[["","None (root group)"],...state.groups.filter(p=>!p.parent_id&&p.name!=="Default").map(p=>[p.id,p.name])],g?.parent_id||"");
+    $("g-parent").disabled=Boolean(g);
     notice("group-form-message","");$("group-editor").showModal();
   }
   function busy(value){
@@ -263,7 +276,7 @@
   $("group-form").addEventListener("submit",event=>{
     event.preventDefault();if(state.busy)return;
     const g=state.groupEditor;
-    completeMutation(()=>api("/api/admin/groups"+(g?"/"+g.id:""),g?"PUT":"POST",{name:$("g-name").value.trim()}),"group-editor",g?"Group renamed.":"Group created.","group-form-message");
+    completeMutation(()=>api("/api/admin/groups"+(g?"/"+g.id:""),g?"PUT":"POST",{name:$("g-name").value.trim(),parent_id:$("g-parent").value?Number($("g-parent").value):null}),"group-editor",g?"Group renamed.":"Group created.","group-form-message");
   });
   $("confirm-action").addEventListener("click",()=>{
     if(state.busy||!state.confirmAction)return;

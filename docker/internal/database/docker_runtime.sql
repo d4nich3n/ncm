@@ -22,7 +22,7 @@ CREATE TABLE runtime.incidents (
     monitor_id INTEGER NOT NULL,
     started_at_ms INTEGER NOT NULL,
     recovered_at_ms INTEGER,
-    reason TEXT NOT NULL, closed_at_ms INTEGER, closure_reason TEXT NOT NULL DEFAULT '', monitor_name TEXT NOT NULL DEFAULT '', monitor_group TEXT NOT NULL DEFAULT '', monitor_type TEXT NOT NULL DEFAULT '', monitor_host TEXT NOT NULL DEFAULT '', monitor_port INTEGER NOT NULL DEFAULT 0, acknowledged_at_ms INTEGER, acknowledged_by TEXT NOT NULL DEFAULT '',
+    reason TEXT NOT NULL, closed_at_ms INTEGER, closure_reason TEXT NOT NULL DEFAULT '', monitor_name TEXT NOT NULL DEFAULT '', monitor_group TEXT NOT NULL DEFAULT '', monitor_groups_json TEXT NOT NULL DEFAULT '[]', monitor_type TEXT NOT NULL DEFAULT '', monitor_host TEXT NOT NULL DEFAULT '', monitor_port INTEGER NOT NULL DEFAULT 0, acknowledged_at_ms INTEGER, acknowledged_by TEXT NOT NULL DEFAULT '',
     CHECK(recovered_at_ms IS NULL OR recovered_at_ms >= started_at_ms)
 );
 CREATE TABLE runtime.incident_notes (
@@ -41,6 +41,7 @@ CREATE TABLE runtime.transient_failures (
     reason TEXT NOT NULL,
     monitor_name TEXT NOT NULL,
     monitor_group TEXT NOT NULL,
+ monitor_groups_json TEXT NOT NULL DEFAULT '[]',
     monitor_type TEXT NOT NULL,
     monitor_host TEXT NOT NULL,
     monitor_port INTEGER NOT NULL,
@@ -60,11 +61,11 @@ CREATE VIEW runtime.connectivity_events AS
     SELECT id, 'incident' AS kind, monitor_id, monitor_name, monitor_group,
         monitor_type, monitor_host, monitor_port, started_at_ms,
         recovered_at_ms, closed_at_ms, closure_reason, reason, acknowledged_at_ms,
-        acknowledged_by, 0 AS failures FROM incidents
+        acknowledged_by, 0 AS failures, monitor_groups_json FROM incidents
     UNION ALL
     SELECT id, 'transient', monitor_id, monitor_name, monitor_group,
         monitor_type, monitor_host, monitor_port, started_at_ms,
-        recovered_at_ms, NULL, '', reason, NULL, '', failures FROM transient_failures;
+        recovered_at_ms, NULL, '', reason, NULL, '', failures, monitor_groups_json FROM transient_failures;
 CREATE INDEX runtime.incident_completion ON incidents(COALESCE(recovered_at_ms,closed_at_ms));
 CREATE INDEX runtime.audit_log_time ON audit_log(timestamp_ms);
 

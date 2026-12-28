@@ -1,6 +1,6 @@
 services:
   ncm:
-    image: ncm:0.10.3-docker.1
+    image: ncm:0.11.0-docker.1
     build:
       context: .
       dockerfile: Dockerfile

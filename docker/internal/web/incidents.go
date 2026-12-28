@@ -136,7 +136,7 @@ func (a *Auth) registerIncidents(mux *http.ServeMux, app string) {
 			if end < e.Started {
 				end = e.Started
 			}
-			_ = c.Write([]string{strconv.FormatInt(e.ID, 10), e.Kind, strconv.FormatInt(e.MonitorID, 10), csvSafe(e.Name), csvSafe(e.Group), csvSafe(e.Type), csvSafe(targetCSV(e)), eventStatus(e), stampCSV(&e.Started), stampCSV(e.Recovered), stampCSV(e.Closed), fmt.Sprintf("%.3f", float64(end-e.Started)/1000), csvSafe(e.Reason), csvSafe(e.ClosureReason), stampCSV(e.Acknowledged), csvSafe(e.Actor), strconv.Itoa(e.Failures)})
+			_ = c.Write([]string{strconv.FormatInt(e.ID, 10), e.Kind, strconv.FormatInt(e.MonitorID, 10), csvSafe(e.Name), csvSafe(eventGroupNames(e)), csvSafe(e.Type), csvSafe(targetCSV(e)), eventStatus(e), stampCSV(&e.Started), stampCSV(e.Recovered), stampCSV(e.Closed), fmt.Sprintf("%.3f", float64(end-e.Started)/1000), csvSafe(e.Reason), csvSafe(e.ClosureReason), stampCSV(e.Acknowledged), csvSafe(e.Actor), strconv.Itoa(e.Failures)})
 		}
 		c.Flush()
 	})
@@ -195,4 +195,16 @@ func (a *Auth) registerIncidents(mux *http.ServeMux, app string) {
 		}
 		writeJSON(w, 201, map[string]bool{"ok": true})
 	})
+}
+
+// CSV keeps one row per incident, including all assigned group paths.
+func eventGroupNames(e database.Event) string {
+	if len(e.Groups) == 0 {
+		return e.Group
+	}
+	names := make([]string, 0, len(e.Groups))
+	for _, g := range e.Groups {
+		names = append(names, g.Name)
+	}
+	return strings.Join(names, " | ")
 }

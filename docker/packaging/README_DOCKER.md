@@ -1,46 +1,38 @@
 # NOC Connectivity Monitor — Docker
 
-**NCM v0.10.3-docker.1 | Linux amd64 | Step 09 (Docker edition)**  
-Panduan deployment Data Center — 23 Desember 2026.
+**v0.11.0-docker.1 | Linux amd64**
 
-## Perubahan v0.10.3-docker.1 — Session login
+## v0.11.0 — Multi-group dan sound default enable
 
-| Role | Idle timeout | Batas sejak login |
-|---|---|---|
-| Admin | 30 menit tanpa request terautentikasi | 8 jam |
-| Operator | Tidak ada | Tidak ada |
+- Satu monitor dapat memilih 1–100 group. Parent group mencakup child langsung; hanya dua tingkat.
+- Group dipilih lewat checkbox pada **Configuration → Monitors → Add/Edit**.
+- Pada **Configuration → Groups → Add group**, pilih parent (opsional). Group existing dapat di-rename; parent assignment tidak dapat dipindah guna menjaga hierarki. Buat group baru dan pindahkan monitor bila perlu.
+- Nama child boleh sama di parent berbeda; path lengkap tampil pada dashboard dan histori. Path maksimal 100 karakter, pemisah ` / ` dicadangkan.
+- Parent/child count dan dashboard menghitung setiap monitor satu kali. Group yang masih dipakai (termasuk monitor archive) atau memiliki child tidak dapat dihapus.
+- SQLite v7 → v8: membership lama dimigrasikan otomatis, ID, sound, account, config, dan riwayat native tetap utuh. Histori sebelum upgrade menampilkan group tunggal lama; kejadian baru mencatat seluruh membership saat event dibuat.
+- Sound alert default ON, khusus DOWN dan belum di-ACK. Pilihan Disable/Enable disimpan pada browser; Mute tetap sementara. Jika browser menolak autoplay, klik dashboard saat ada alert yang menunggu untuk memberi izin; kontrol Test tersedia. Jika kebijakan browser tetap memblokir, izinkan audio pada pengaturan situs. Jangan mengandalkan sound sebagai satu-satunya mekanisme alert.
+- Browser mendukung Web Locks: satu tab aktif untuk alert; jika tab tersebut ditutup, tab lain dapat memperoleh lock pada pemeriksaan berikutnya.
+- Sebelum upgrade: stop service/container, backup lengkap konfigurasi dan database (termasuk sidecar jika ada), verifikasi backup. Schema v8 tidak kompatibel dengan binary v0.10.3; rollback memerlukan binary lama **dan** backup database pra-upgrade. Jangan downgrade database in-place.
 
-Operator tidak otomatis logout karena idle, pindah tab atau melewati 8 jam.
-Cookie Operator tidak memiliki waktu kedaluwarsa tetap (browser-session cookie);
-jika browser ditutup, cookie dapat terhapus tergantung pengaturan browser.
-Admin tetap memiliki batas 8 jam; polling dashboard dihitung sebagai aktivitas
-server sehingga idle timeout bukan waktu sejak klik/gerakan mouse terakhir.
-Logout, penggantian password, perubahan role, disable/delete user tetap mencabut sesi.
-Restart/recreate container menghapus **semua** session karena disimpan di RAM.
-Gunakan akun Operator khusus layar NOC, bukan Admin. Tidak ada perubahan schema
-atau tambahan field config. Port custom, profil, sound dan konfigurasi tetap sama.
+## Docker upgrade — mempertahankan port, data dan konfigurasi
 
-### Upgrade dari v0.10.2-docker.1
-
-Extract ZIP baru di direktori terpisah, lalu jalankan dari folder Compose lama
-(contoh: /opt/ncm-docker). Ganti jalur NEW dengan folder hasil extract terbaru.
-Backup profil, config dan .env sebelum melanjutkan (lihat bagian Backup/restore).
+Dari folder Compose yang sedang digunakan (contoh `/opt/ncm-docker`), gunakan installer Docker baru yang telah diekstrak di tempat lain. Tidak perlu menjalankan prepare.sh kembali untuk instalasi existing.
 
 ```bash
-NEW=/path/ke/hasil-extract/NCM_Docker_amd64
+cd /opt/ncm-docker
+NEW=/path/ke/NCM_Docker_amd64
 (cd "$NEW" && sha256sum -c SHA256SUMS.txt)
-docker compose stop ncm
-cp "$NEW/ncm" "$NEW/SHA256SUMS.txt" .
-# Ganti hanya tag image NCM pada compose.yaml, pertahankan konfigurasi custom.
-sed -i 's/ncm:0\.10\.2-docker\.1/ncm:0.10.3-docker.1/g' compose.yaml
-docker compose build ncm
-docker compose up -d ncm
-docker compose ps
+sudo docker compose stop ncm
+sudo tar -czf "../ncm-backup-before-v011-$(date +%F-%H%M%S).tar.gz" config data .env compose.yaml
+sudo cp "$NEW/ncm" "$NEW/SHA256SUMS.txt" .
+sudo sed -i 's/ncm:0\.10\.3-docker\.1/ncm:0.11.0-docker.1/g' compose.yaml
+sudo docker compose config
+sudo docker compose build ncm
+sudo docker compose up -d ncm
+sudo docker compose ps
 ```
 
-Jangan menyalin/menimpa direktori data, config atau .env dengan data baru.
-Administrator dan Operator perlu login kembali satu kali setelah upgrade.
-History, audit dan session lama hilang seperti pada restart Docker sebelumnya.
+Jika `.env` tidak ada, keluarkan nama itu dari argumen tar. Jangan lanjut bila backup gagal, atau tag belum berubah. Docker tetap menyimpan profil, group, sound, akun, config, TLS secara persisten; runtime incident, history, audit, dan session tetap RAM-only. Login kembali dan periksa Dashboard, Manage Groups, Monitor, dan Sound. Jangan menimpa folder config/data.
 
 ## 1. Penyimpanan
 
@@ -62,7 +54,7 @@ Akun tetap disimpan sesuai persetujuan supaya tidak perlu membuat ulang user. Se
 
 Default retensi runtime di RAM adalah 1 hari dan cleanup setiap 1 jam untuk membatasi akumulasi record selama proses berjalan. Config dapat diubah, tetapi tidak menjadikan record tersebut persisten. Audit log aplikasi tidak disimpan di disk, dan Docker log driver tidak merekam output container. Event/diagnostik daemon Docker, log OS, firewall, reverse proxy, dan logging eksternal berada di luar kontrol NCM; konfigurasi terpisah jika diperlukan.
 
-**Jangan menggunakan profil DB Docker sebagai database NCM versi DEB biasa.** Ini schema profil 7 dengan application ID khusus, bukan database NCM standar. File `profiles.db-wal`, `profiles.db-shm` (bila tersedia) dan `profiles.db.lock` adalah sidecar/koordinasi penyimpanan profil, bukan database histori.
+**Jangan menggunakan profil DB Docker sebagai database NCM versi DEB biasa.** Ini schema profil 8 dengan application ID khusus, bukan database NCM standar. File `profiles.db-wal`, `profiles.db-shm` (bila tersedia) dan `profiles.db.lock` adalah sidecar/koordinasi penyimpanan profil, bukan database histori.
 
 ## 2. Persyaratan
 
@@ -113,7 +105,7 @@ docker compose build
 docker image ls ncm
 ```
 
-`docker compose config` menampilkan konfigurasi efektif, sementara `docker compose build` membuat image lokal `ncm:0.10.3-docker.1`. Tidak memulai monitoring.
+`docker compose config` menampilkan konfigurasi efektif, sementara `docker compose build` membuat image lokal `ncm:0.11.0-docker.1`. Tidak memulai monitoring.
 
 ### Langkah C — Buat database dan admin pertama
 
@@ -183,7 +175,7 @@ Custom CA untuk monitored HTTPS/TLS: simpan file di `config/ca/` dengan izin bac
 
 ## 5. Migrasi profil dari NCM Linux/Windows v0.10.2
 
-Import bersifat opsional dan hanya untuk DB standar **schema 7**. History, incident, notes, transient, audit dan session tidak dipindah. Import hanya diperbolehkan ke profile DB baru/kosong (default group/sounds bawaan saja).
+Import bersifat opsional dan hanya untuk DB standar **schema 7/8**. History, incident, notes, transient, audit dan session tidak dipindah. Import hanya diperbolehkan ke profile DB baru/kosong (default group/sounds bawaan saja).
 
 ### A. Buat consistent backup pada server lama
 
@@ -276,15 +268,15 @@ File `stack.example.yaml` merupakan **contoh** deployment Swarm, belum divalidas
 
    ```bash
    docker compose build
-   docker tag ncm:0.10.3-docker.1 registry.example.internal/ncm:0.10.3-docker.1
-   docker push registry.example.internal/ncm:0.10.3-docker.1
+   docker tag ncm:0.11.0-docker.1 registry.example.internal/ncm:0.11.0-docker.1
+   docker push registry.example.internal/ncm:0.11.0-docker.1
    ```
 
 3. Pada manager, pilih satu node amd64 (contoh worker01):
 
    ```bash
    docker node update --label-add ncm=true worker01
-   export NCM_IMAGE=registry.example.internal/ncm:0.10.3-docker.1
+   export NCM_IMAGE=registry.example.internal/ncm:0.11.0-docker.1
    export NCM_DATA_ROOT=/opt/ncm-docker/NCM_Docker_amd64
    export NCM_PORT=8080
    docker stack config -c stack.example.yaml
@@ -298,7 +290,7 @@ File `stack.example.yaml` merupakan **contoh** deployment Swarm, belum divalidas
 
 ## 9. Verification checklist
 
-- Login HTTPS, versi `0.10.3-docker.1`.
+- Login HTTPS, versi `0.11.0-docker.1`.
 - Buat satu monitor dan custom sound; pastikan profil dan akun masih ada setelah `docker compose down` lalu `up -d`.
 - Uji ICMP/DNS/TCP/HTTP dari container; konfirmasi UP -> DOWN -> recovery dan suara browser hanya saat DOWN terkonfirmasi.
 - Verifikasi setelah restart harus login ulang, history/audit sebelumnya kosong (login baru dan monitoring baru dapat langsung membuat record baru).

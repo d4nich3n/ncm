@@ -32,21 +32,29 @@ var migrationV6 string
 //go:embed migration_v7.sql
 var migrationV7 string
 
+//go:embed migration_v8_profiles.sql
+var migrationV8Profiles string
+
+//go:embed migration_v8_history.sql
+var migrationV8History string
+
 type Monitor struct {
-	ID                int64  `json:"id"`
-	Name              string `json:"name"`
-	GroupName         string `json:"group_name"`
-	Type              string `json:"type"`
-	Host              string `json:"host"`
-	Port              int    `json:"port"`
-	IntervalSeconds   int    `json:"interval_seconds"`
-	TimeoutSeconds    int    `json:"timeout_seconds"`
-	FailureThreshold  int    `json:"failure_threshold"`
-	RecoveryThreshold int    `json:"recovery_threshold"`
-	SoundName         string `json:"sound_name"`
-	OptionsJSON       string `json:"options_json"`
-	Enabled           bool   `json:"enabled"`
-	ArchivedAtMS      *int64 `json:"archived_at_ms,omitempty"`
+	ID                int64      `json:"id"`
+	Name              string     `json:"name"`
+	GroupName         string     `json:"group_name"`
+	Groups            []GroupRef `json:"groups,omitempty"`
+	GroupIDs          []int64    `json:"group_ids,omitempty"`
+	Type              string     `json:"type"`
+	Host              string     `json:"host"`
+	Port              int        `json:"port"`
+	IntervalSeconds   int        `json:"interval_seconds"`
+	TimeoutSeconds    int        `json:"timeout_seconds"`
+	FailureThreshold  int        `json:"failure_threshold"`
+	RecoveryThreshold int        `json:"recovery_threshold"`
+	SoundName         string     `json:"sound_name"`
+	OptionsJSON       string     `json:"options_json"`
+	Enabled           bool       `json:"enabled"`
+	ArchivedAtMS      *int64     `json:"archived_at_ms,omitempty"`
 }
 
 type Incident struct {
@@ -108,10 +116,10 @@ func (s *Store) migrate(ctx context.Context) error {
 	if err := s.db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
 		return err
 	}
-	if version > 7 {
-		return fmt.Errorf("database schema version %d is newer than supported version 7", version)
+	if version > 8 {
+		return fmt.Errorf("database schema version %d is newer than supported version 8", version)
 	}
-	if version == 7 {
+	if version == 8 {
 		return nil
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -149,7 +157,15 @@ func (s *Store) migrate(ctx context.Context) error {
 			return err
 		}
 	}
-	if _, err := tx.ExecContext(ctx, migrationV7); err != nil {
+	if version < 7 {
+		if _, err := tx.ExecContext(ctx, migrationV7); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.ExecContext(ctx, migrationV8Profiles); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, migrationV8History); err != nil {
 		return err
 	}
 	// Migration must not leave broken references.
@@ -160,7 +176,7 @@ func (s *Store) migrate(ctx context.Context) error {
 	if violations != 0 {
 		return fmt.Errorf("migration left %d foreign key violations", violations)
 	}
-	if _, err := tx.ExecContext(ctx, "PRAGMA user_version = 7"); err != nil {
+	if _, err := tx.ExecContext(ctx, "PRAGMA user_version = 8"); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -202,8 +218,8 @@ func (s *Store) StartIncident(ctx context.Context, monitorID int64, started time
 	defer tx.Rollback()
 
 	// A unique partial index prevents duplicates if an incident already exists.
-	_, err = tx.ExecContext(ctx, `INSERT INTO incidents(monitor_id, started_at_ms, reason, monitor_name, monitor_group, monitor_type, monitor_host, monitor_port)
-		SELECT id, ?, ?, name, group_name, type, host, port FROM monitors
+	_, err = tx.ExecContext(ctx, `INSERT INTO incidents(monitor_id, started_at_ms, reason, monitor_name, monitor_group, monitor_type, monitor_host, monitor_port, monitor_groups_json)
+		SELECT id, ?, ?, name, group_name, type, host, port, `+groupJSON+` FROM monitors
 		WHERE id=? AND enabled=1 AND archived_at_ms IS NULL
 		ON CONFLICT(monitor_id) WHERE recovered_at_ms IS NULL AND closed_at_ms IS NULL DO NOTHING`,
 		started.UnixMilli(), reason, monitorID)
